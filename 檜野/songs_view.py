@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 import sys
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -49,9 +50,9 @@ def show_songs(place: dict) -> None:
             str(place.get("name") or ""),
             float(place["lat"]),
             float(place["lon"]),
-            str(place.get("kind") or ""),
-            str(place.get("subclass") or ""),
-            str(place.get("layer") or ""),
+            str(place.get("map_kind") or ""),
+            str(place.get("map_subclass") or ""),
+            str(place.get("map_layer") or ""),
             str(st.query_params.get("at") or ""),
         )
     except (PlaceError, KeyError, TypeError, ValueError):
@@ -73,8 +74,11 @@ def show_songs(place: dict) -> None:
         st.caption("合う曲が見つかりませんでした。")
         return
 
-    for song in result["songs"]:
-        _show_song(song)
+    # app.py の「iframe を画面いっぱいの高さにする」指定が再生プレイヤーに効かないよう、
+    # 曲の一覧を songs という名前の入れ物に入れ、_styles() で高さを指定し直す
+    with st.container(key="songs"):
+        for song in result["songs"]:
+            _show_song(song)
 
 
 def _show_song(song: dict) -> None:
@@ -99,11 +103,18 @@ def _show_song(song: dict) -> None:
 def _show_player(players: dict) -> None:
     """画面の中で聴けるものがあれば1つだけ出す。フルで聴ける YouTube → Spotify → Apple Music の試聴 の順。"""
     if players.get("youtube_embed"):
-        components.iframe(players["youtube_embed"], height=200)
+        with st.container(key=_player_key("youtube", players["youtube_embed"])):
+            components.iframe(players["youtube_embed"], height=200)
     elif players.get("spotify_embed"):
-        components.iframe(players["spotify_embed"], height=80)
+        with st.container(key=_player_key("spotify", players["spotify_embed"])):
+            components.iframe(players["spotify_embed"], height=80)
     elif players.get("apple_preview"):
         st.audio(players["apple_preview"])
+
+
+def _player_key(kind: str, url: str) -> str:
+    """プレイヤーの入れ物の名前。CSS で種類ごとに高さを変えるため、名前の先頭を player_youtube / player_spotify にする。"""
+    return f"player_{kind}_{zlib.crc32(url.encode())}"
 
 
 def _styles() -> None:
@@ -131,6 +142,8 @@ def _styles() -> None:
             border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-decoration: none;
         }
         .stMarkdown .app-link.search { background: #ffffff; color: #1b7fbf !important; }
+        .st-key-songs [class*="st-key-player_youtube"] iframe { height: 200px !important; min-height: 0; border-radius: 12px; }
+        .st-key-songs [class*="st-key-player_spotify"] iframe { height: 80px !important; min-height: 0; border-radius: 12px; }
         </style>
         """,
         unsafe_allow_html=True,
