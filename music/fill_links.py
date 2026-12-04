@@ -2,7 +2,7 @@
 # このファイルの役割：songs.csv の曲を、キー不要の無料 API で検索して、
 #   data/song_links.csv の Apple Music（曲ページ・30秒試聴）の欄を自動で埋める道具。
 #   - すでに何か書いてある欄は上書きしない（手で入れた URL を消さない）
-#   - 見つかった曲のアーティスト名が songs.csv と一致したときだけ書く（別の曲を拾わないため）
+#   - 見つかった曲の曲名とアーティスト名が songs.csv と一致したときだけ書く（別の曲を拾わないため）
 #   Spotify はキー（開発者登録）が必要なため自動では埋めない。手で書くか、検索リンクのままにする。
 #   YouTube Music は songs.csv の youtube_id を使う。
 #
@@ -56,6 +56,17 @@ def same_artist(expected, found):
     return a != "" and b != "" and (a in b or b in a)
 
 
+def same_title(expected, found):
+    """
+    何をする関数か：検索で見つかった曲名が、songs.csv の曲名と同じか確かめる。
+    引数：expected … songs.csv の曲名、found … 検索結果の曲名
+    戻り値：True / False（「Rain」と「Rain (Remastered)」のような付け足しは True）
+    """
+    a = normalize(expected)
+    b = normalize(found)
+    return a != "" and b.startswith(a)
+
+
 def search_itunes(song, fetch=fetch_json):
     """
     何をする関数か：iTunes（Apple Music）で曲を探す。
@@ -64,7 +75,7 @@ def search_itunes(song, fetch=fetch_json):
     """
     url = ITUNES_SEARCH_URL + "?" + urlencode({"term": make_query(song), "country": "JP", "entity": "song", "limit": 5})
     for item in fetch(url).get("results", []):
-        if same_artist(song["artist"], item.get("artistName", "")):
+        if same_title(song["title"], item.get("trackName", "")) and same_artist(song["artist"], item.get("artistName", "")):
             found = {"apple_music": item.get("trackViewUrl", "")}
             if item.get("previewUrl"):
                 found["apple_preview"] = item["previewUrl"]

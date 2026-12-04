@@ -4,7 +4,7 @@
 #
 #   流れ：
 #     1. 地図の分類（kind / subclass / layer）→ 場所の種類（place_kind.py）
-#     2. 天気（weather.py。失敗したらダミー値）と時間帯（日本時間）をそろえる
+#     2. 天気（weather.py。失敗したらダミー値）と、時間帯・月・季節（日本時間）をそろえる
 #     3. これまでの評価があれば受け取り、推薦（recommender.py）を呼ぶ
 #     4. 各曲に、いろいろな音楽アプリへのリンクと再生用の情報（links.py）を付ける
 #
@@ -55,14 +55,15 @@ def read_place(place):
     }
 
 
-def build_situation(place, now=None, get_weather=weather.get_weather):
+def build_situation(place, now=None, get_weather=weather.get_weather, rules=None):
     """
-    何をする関数か：推薦に使う「状況」（場所の種類・天気・時間帯・場所の名前）を作る。
+    何をする関数か：推薦に使う「状況」（場所の種類・天気・時間帯・月・季節・場所）を作る。
     引数：
         place       … read_place() の戻り値
         now         … 判定に使う日時（省略すると今の日本時間。テストで固定したいときに指定する）
         get_weather … 天気を調べる関数（テストで差し替える）
-    戻り値：{"place_type", "weather", "time_of_day", "place_name"} の辞書
+        rules       … recommender.load_rules() の戻り値（月 → 季節 の対応に使う）
+    戻り値：{"place_type", "weather", "time_of_day", "month", "season", "place_name", "lat", "lon"} の辞書
     """
     if now is None:
         now = datetime.now(JAPAN)
@@ -77,7 +78,11 @@ def build_situation(place, now=None, get_weather=weather.get_weather):
         "place_type": to_place_type(place["kind"], place["subclass"], place["layer"]),
         "weather": weather_label,
         "time_of_day": get_time_of_day(now.hour),
+        "month": now.month,
+        "season": recommender.season_of(now.month, rules),
         "place_name": place["name"],
+        "lat": place["lat"],
+        "lon": place["lon"],
     }
 
 
@@ -91,7 +96,7 @@ def recommend_for_place(place, feedback_scores=None, now=None, get_weather=weath
     戻り値：
         {
           "place":   {"name", "lat", "lon"},
-          "context": {"place_type", "weather", "time_of_day", "place_name"},
+          "context": {"place_type", "weather", "time_of_day", "month", "season", "place_name", "lat", "lon"},
           "moods":   [{"tag", "score"}, ...],
           "songs":   [{"id", "title", "artist", "moods", "score", "reason",
                        "links": [{"service", "label", "url", "direct"}, ...],
@@ -99,8 +104,9 @@ def recommend_for_place(place, feedback_scores=None, now=None, get_weather=weath
         }
     """
     checked = read_place(place)
-    situation = build_situation(checked, now=now, get_weather=get_weather)
-    result = recommender.recommend(situation, feedback_scores or {})
+    rules = recommender.load_rules()
+    situation = build_situation(checked, now=now, get_weather=get_weather, rules=rules)
+    result = recommender.recommend(situation, feedback_scores or {}, rules=rules)
 
     if song_links is None:
         song_links = load_song_links()

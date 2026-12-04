@@ -56,8 +56,9 @@ def test_real_song_links_file_can_be_loaded():
 
 def fake_fetch(url):
     return {"results": [
-        {"artistName": "別の人", "trackViewUrl": "https://music.apple.com/jp/wrong", "previewUrl": "https://audio/wrong.m4a"},
-        {"artistName": "あいみょん", "trackViewUrl": "https://music.apple.com/jp/right", "previewUrl": "https://audio/p.m4a"},
+        {"trackName": "マリーゴールド", "artistName": "別の人", "trackViewUrl": "https://music.apple.com/jp/wrong", "previewUrl": "https://audio/wrong.m4a"},
+        {"trackName": "裸の心", "artistName": "あいみょん", "trackViewUrl": "https://music.apple.com/jp/other", "previewUrl": "https://audio/other.m4a"},
+        {"trackName": "マリーゴールド", "artistName": "あいみょん", "trackViewUrl": "https://music.apple.com/jp/right", "previewUrl": "https://audio/p.m4a"},
     ]}
 
 
@@ -65,7 +66,7 @@ def test_fill_links_uses_only_matching_artist_and_keeps_existing():
     data = {"s001": {"apple_music": "https://music.apple.com/jp/handmade"}}
     filled = fill_links.fill_links([SONG], data, fetch=fake_fetch, wait=0)
     assert data["s001"]["apple_music"] == "https://music.apple.com/jp/handmade"  # 手で入れた URL は消さない
-    assert data["s001"]["apple_preview"] == "https://audio/p.m4a"  # アーティスト名が一致した曲のものだけ
+    assert data["s001"]["apple_preview"] == "https://audio/p.m4a"  # 曲名とアーティスト名の両方が一致した曲のものだけ
     assert filled == 1
 
 
@@ -75,6 +76,13 @@ def test_fill_links_keeps_going_when_api_fails():
     data = {}
     assert fill_links.fill_links([SONG], data, fetch=broken_fetch, wait=0) == 0
     assert data == {"s001": {}}
+
+
+def test_same_title():
+    assert fill_links.same_title("さくら（独唱）", "さくら(独唱)")
+    assert fill_links.same_title("Rain", "Rain (Remastered)")
+    assert not fill_links.same_title("Rain", "Brain")
+    assert not fill_links.same_title("", "Rain")
 
 
 def test_same_artist():

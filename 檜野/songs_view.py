@@ -3,12 +3,16 @@
 担当：音楽×地図の接続
 曲を選ぶのは music/for_place.py の recommend_for_place()。このファイルは画面に並べるだけ。
 app.py からは show_songs(place) を1回呼ぶ。
+
+試しに別の日時で選びたいときは、URL の後ろに ?at=2026-08-15T17:00 のように付けて開く
+（例：http://localhost:8501/?at=2026-08-15T17:00 で「8月15日の17時」として選ぶ）。
 """
 
 from __future__ import annotations
 
 import html
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
@@ -19,14 +23,24 @@ _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.append(_ROOT)
 
-from music.for_place import PlaceError, recommend_for_place  # noqa: E402
+from music.for_place import JAPAN, PlaceError, recommend_for_place  # noqa: E402
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def _recommend(name: str, lat: float, lon: float, kind: str, subclass: str, layer: str) -> dict:
+def _recommend(name: str, lat: float, lon: float, kind: str, subclass: str, layer: str, at: str) -> dict:
     """同じ場所を何度も押したときに計算し直さないよう、10分間だけ結果を覚えておく。"""
     place = {"name": name, "lat": lat, "lon": lon, "kind": kind, "subclass": subclass, "layer": layer}
-    return recommend_for_place(place)
+    return recommend_for_place(place, now=_parse_at(at))
+
+
+def _parse_at(text: str) -> datetime | None:
+    """URL の ?at=2026-08-15T17:00 を日時にする。無い・読めないときは None（＝今の日本時間）。"""
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text).replace(tzinfo=JAPAN)
+    except ValueError:
+        return None
 
 
 def show_songs(place: dict) -> None:
@@ -38,6 +52,7 @@ def show_songs(place: dict) -> None:
             str(place.get("kind") or ""),
             str(place.get("subclass") or ""),
             str(place.get("layer") or ""),
+            str(st.query_params.get("at") or ""),
         )
     except (PlaceError, KeyError, TypeError, ValueError):
         st.caption("この場所では曲を選べませんでした。")
@@ -49,7 +64,7 @@ def show_songs(place: dict) -> None:
     st.markdown(
         "<p class='section-title songs-title'>この場所に合う曲</p>"
         f"<p class='songs-context'>{html.escape(context['place_type'])} ・ {html.escape(context['weather'])} ・ "
-        f"{html.escape(context['time_of_day'])}</p>"
+        f"{html.escape(context['time_of_day'])} ・ {html.escape(context['season'])}（{context['month']}月）</p>"
         f"<div class='moods'>{moods}</div>",
         unsafe_allow_html=True,
     )

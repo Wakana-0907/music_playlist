@@ -1,12 +1,15 @@
 # 担当：音楽×地図の接続　このファイルの役割：各音楽アプリの曲ページの URL。空欄なら検索ページへのリンクになる。music/README.md を参照
 id,spotify,apple_music,apple_preview
-s001,,,
-s002,,,
-s003,,,
-s004,,,
-s005,,,
-s006,,,
-s007,,,
-s008,,,
-s009,,,
-s010,,,
+s001,,https://music.apple.com/jp/album/%E7%9C%9F%E5%A4%8F%E3%81%AE%E6%9E%9C%E5%AE%9F/949249863?i=949249865&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/1f/7a/38/1f7a38a8-2c40-ae14-03ea-d5338dea6f2e/mzaf_5211496049068800006.plus.aac.p.m4a
+s002,,https://music.apple.com/jp/album/%E5%B8%8C%E6%9C%9B%E3%81%AE%E8%BD%8D/949272122?i=949272139&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/bc/02/52/bc02522e-651a-b864-062a-f30a1ab62a4e/mzaf_14174318479923729747.plus.aac.p.m4a
+s003,,https://music.apple.com/jp/album/%E6%B1%9F%E3%83%8E%E5%B3%B6%E3%82%A8%E3%82%B9%E3%82%AB%E3%83%BC/1536372416?i=1536372419&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/fe/55/5c/fe555c23-60da-96ec-080e-e2b0a730e6bd/mzaf_10096404526911240281.plus.aac.p.m4a
+s004,,https://music.apple.com/jp/album/%E3%82%B7%E3%83%BC%E3%82%BA%E3%83%B3-%E3%82%A4%E3%83%B3-%E3%82%B6-%E3%82%B5%E3%83%B3/1535540890?i=1535540892&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/3e/e6/6e/3ee66e59-8a6f-f56a-bb46-ab3a5643ad33/mzaf_17488708560828396293.plus.aac.p.m4a
+s005,,https://music.apple.com/jp/album/%E5%B0%91%E5%B9%B4%E6%99%82%E4%BB%A3-remastered-2018/1430703565?i=1430704363&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/d4/2f/01/d42f01be-d757-a1ed-0a13-69f52b2bc944/mzaf_8639437100100592265.plus.aac.p.m4a
+s006,,https://music.apple.com/jp/album/%E5%A4%8F%E7%A5%AD%E3%82%8A/1536911605?i=1536911610&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/e2/e1/7d/e2e17db8-65b8-021f-8e33-65897fd91ff3/mzaf_387929457873634159.plus.aac.p.m4a
+s007,,https://music.apple.com/jp/album/%E3%81%95%E3%81%8F%E3%82%89-%E7%8B%AC%E5%94%B1/1445297207?i=1445297208&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/8e/08/86/8e08869f-3be3-85ef-9aad-f0de9c5052d3/mzaf_1026263946525097402.plus.aac.p.m4a
+s008,,https://music.apple.com/jp/album/%E9%9B%AA%E3%81%AE%E8%8F%AF-2026-rerecorded/6825201355?i=6825201378&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/e0/2f/e4/e02fe453-5578-718e-ec6c-72e7504b70cf/mzaf_4834502725352571666.plus.aac.p.m4a
+s009,,https://music.apple.com/jp/album/%E4%B8%B8%E3%83%8E%E5%86%85%E3%82%B5%E3%83%87%E3%82%A3%E3%82%B9%E3%83%86%E3%82%A3%E3%83%83%E3%82%AF/1384341676?i=1384341683&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/db/37/5b/db375b13-efac-1fe8-734c-e7063ad423b7/mzaf_10097837818368163292.plus.aac.p.m4a
+s010,,https://music.apple.com/jp/album/%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B/1490256978?i=1490256995&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/4e/73/ae/4e73ae7f-96d6-5100-d3d3-3c50c28a1f19/mzaf_6031201848020469124.plus.aac.p.m4a
+s011,,https://music.apple.com/jp/album/%E5%8D%83%E6%9C%AC%E6%A1%9C/860461525?i=860461642&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/3f/ac/45/3fac4524-01a8-d349-ed03-2803dec40249/mzaf_17673727996313139349.plus.aac.p.m4a
+s012,,https://music.apple.com/jp/album/%E9%A2%A8%E3%81%AB%E3%81%AA%E3%82%8B/160603473?i=160603477&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/99/af/d9/99afd9d4-8145-5357-2725-3f2677990aae/mzaf_6053846184734290088.plus.aac.p.m4a
+s013,,https://music.apple.com/jp/album/rain/1444874423?i=1444874427&uo=4,https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/85/ce/64/85ce6424-0f8d-b1eb-3524-c21e352f9c7d/mzaf_7278794162187056194.plus.aac.p.m4a

@@ -34,3 +34,8 @@ def test_unknown_is_other():
 
 def test_upper_case_and_none_are_ok():
     assert to_place_type(kind="PARK", subclass=None) == "公園・自然"
+
+
+def test_island_and_cape_are_waterside():
+    assert to_place_type(kind="island") == "海・川沿い"
+    assert to_place_type(kind="cape") == "海・川沿い"

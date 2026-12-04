@@ -44,6 +44,10 @@ KIND_TO_PLACE_TYPE = {
     "marina": "海・川沿い",
     "aquarium": "海・川沿い",
     "swimming_pool": "海・川沿い",
+    "island": "海・川沿い",
+    "islet": "海・川沿い",
+    "cape": "海・川沿い",
+    "coastline": "海・川沿い",
     # 駅・繁華街
     "railway": "駅・繁華街",
     "station": "駅・繁華街",
