@@ -7,6 +7,7 @@ import html
 import streamlit as st
 
 from map import label_map
+from songs_view import show_songs
 
 DEFAULT_CENTER = (35.665, 139.795)
 DEFAULT_ZOOM = 15.0
@@ -108,6 +109,10 @@ def _place_from_label(payload: dict | None) -> dict | None:
     place = {"name": name, "lat": lat, "lon": lon}
     if detail:
         place["detail"] = detail
+    # 曲を選ぶときに場所の種類を使うので、地図の分類も残しておく
+    place["kind"] = str(payload.get("kind") or "")
+    place["subclass"] = str(payload.get("subclass") or "")
+    place["layer"] = str(payload.get("layer") or "")
     return place
 
 
@@ -153,6 +158,7 @@ def _show_place(place) -> None:
         + "</div>",
         unsafe_allow_html=True,
     )
+    show_songs(place)
 
 
 if __name__ == "__main__":

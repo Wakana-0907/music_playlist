@@ -1,13 +1,13 @@
 # 担当：音楽×地図の接続
-# このファイルの役割：1曲について、いろいろな音楽アプリで聴くためのリンクを作る。
+# このファイルの役割：1曲について、YouTube Music・Apple Music・Spotify で聴くためのリンクを作る。
 #   - 曲ごとのページが分かっているアプリ … その曲のページへ直接リンク（direct = True）
 #   - 分かっていないアプリ             … 「曲名 アーティスト名」で検索した結果のページへリンク（direct = False）
 #   なので、どのアプリでも必ずリンクが出る。キー（API の登録）は不要。
 #
 #   曲のページの情報は2か所から集める：
-#     data/songs.csv      … youtube_id（YouTube と YouTube Music で同じIDを使う）
-#     data/song_links.csv … それ以外のアプリの曲ページの URL（空欄でもよい）
-#   song_links.csv の Apple Music と Deezer は fill_links.py で自動で埋められる。
+#     data/songs.csv      … youtube_id（YouTube Music は YouTube と同じ動画IDを使う）
+#     data/song_links.csv … Spotify・Apple Music の曲ページの URL（空欄でもよい）
+#   song_links.csv の Apple Music は fill_links.py で自動で埋められる。
 
 import csv
 import os
@@ -21,20 +21,15 @@ LINKS_PATH = os.path.join(BASE_DIR, "data", "song_links.csv")
 #   key        … song_links.csv の列名（YouTube 系は songs.csv の youtube_id を使う）
 #   label      … 画面に出す名前
 #   search_url … 検索ページの URL。{q} に「曲名 アーティスト名」が入る
-# TODO: アプリを増やすときはここに1行足す（検索 URL が実際に開けるか確認してから）
+# TODO: アプリを増やすときはここに1行足し、song_links.csv の列（LINK_COLUMNS）も足す（検索 URL が実際に開けるか確認してから）
 SERVICES = [
-    {"key": "youtube", "label": "YouTube", "search_url": "https://www.youtube.com/results?search_query={q}"},
     {"key": "youtube_music", "label": "YouTube Music", "search_url": "https://music.youtube.com/search?q={q}"},
-    {"key": "spotify", "label": "Spotify", "search_url": "https://open.spotify.com/search/{q_path}"},
     {"key": "apple_music", "label": "Apple Music", "search_url": "https://music.apple.com/jp/search?term={q}"},
-    {"key": "amazon_music", "label": "Amazon Music", "search_url": "https://music.amazon.co.jp/search/{q_path}"},
-    {"key": "line_music", "label": "LINE MUSIC", "search_url": "https://music.line.me/webapp/search?query={q}"},
-    {"key": "soundcloud", "label": "SoundCloud", "search_url": "https://soundcloud.com/search?q={q}"},
-    {"key": "deezer", "label": "Deezer", "search_url": "https://www.deezer.com/search/{q_path}"},
+    {"key": "spotify", "label": "Spotify", "search_url": "https://open.spotify.com/search/{q_path}"},
 ]
 
 # song_links.csv の列（id の後ろ）。apple_preview は Apple Music の30秒試聴の音声ファイル
-LINK_COLUMNS = ["spotify", "apple_music", "apple_preview", "amazon_music", "line_music", "soundcloud", "deezer"]
+LINK_COLUMNS = ["spotify", "apple_music", "apple_preview"]
 
 
 def load_song_links(path=LINKS_PATH):
@@ -119,7 +114,6 @@ def build_links(song, song_links=None):
     known = dict(song_links.get(song.get("id", ""), {}))
     youtube_id = (song.get("youtube_id") or "").strip()
     if youtube_id != "":
-        known.setdefault("youtube", "https://www.youtube.com/watch?v=" + youtube_id)
         known.setdefault("youtube_music", "https://music.youtube.com/watch?v=" + youtube_id)
 
     query = make_query(song)
@@ -139,6 +133,7 @@ def build_players(song, song_links=None):
     引数：song, song_links … build_links() と同じ
     戻り値：{"youtube_embed": URL か None, "spotify_embed": URL か None, "apple_preview": URL か None}
             youtube_embed / spotify_embed は iframe の src に、apple_preview は audio の src に使う
+            （YouTube Music の曲は YouTube と同じ動画なので、画面の中では YouTube の埋め込みで再生する）
     """
     if song_links is None:
         song_links = load_song_links()

@@ -1,9 +1,10 @@
 # 担当：音楽×地図の接続
 # このファイルの役割：songs.csv の曲を、キー不要の無料 API で検索して、
-#   data/song_links.csv の Apple Music（曲ページ・30秒試聴）と Deezer の欄を自動で埋める道具。
+#   data/song_links.csv の Apple Music（曲ページ・30秒試聴）の欄を自動で埋める道具。
 #   - すでに何か書いてある欄は上書きしない（手で入れた URL を消さない）
 #   - 見つかった曲のアーティスト名が songs.csv と一致したときだけ書く（別の曲を拾わないため）
-#   Spotify・YouTube などはキー（開発者登録）が必要なため自動では埋めない。手で書くか、検索リンクのままにする。
+#   Spotify はキー（開発者登録）が必要なため自動では埋めない。手で書くか、検索リンクのままにする。
+#   YouTube Music は songs.csv の youtube_id を使う。
 #
 # 使い方：リポジトリのフォルダ（music_playlist）で
 #     python -m music.fill_links
@@ -19,7 +20,6 @@ from music import recommender
 from music.links import LINKS_PATH, load_song_links, make_query, save_song_links
 
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
-DEEZER_SEARCH_URL = "https://api.deezer.com/search"
 
 # 1曲ごとに待つ秒数（iTunes の検索 API は1分に20回程度までが目安）
 WAIT_SECONDS = 3
@@ -72,19 +72,6 @@ def search_itunes(song, fetch=fetch_json):
     return {}
 
 
-def search_deezer(song, fetch=fetch_json):
-    """
-    何をする関数か：Deezer で曲を探す。
-    引数：song … 曲の辞書、fetch … JSON を取りに行く関数（テストで差し替える）
-    戻り値：{"deezer": 曲ページの URL}。見つからなければ {}
-    """
-    url = DEEZER_SEARCH_URL + "?" + urlencode({"q": make_query(song), "limit": 5})
-    for item in fetch(url).get("data", []):
-        if same_artist(song["artist"], (item.get("artist") or {}).get("name", "")):
-            return {"deezer": item.get("link", "")}
-    return {}
-
-
 def fill_links(songs, links, fetch=fetch_json, wait=WAIT_SECONDS):
     """
     何をする関数か：全曲を検索して、空いている欄だけを埋める。
@@ -99,7 +86,8 @@ def fill_links(songs, links, fetch=fetch_json, wait=WAIT_SECONDS):
     for song in songs:
         row = links.setdefault(song["id"], {})
         found = {}
-        for search in (search_itunes, search_deezer):
+        # TODO: 自動で探せるアプリが増えたら、検索する関数をここに足す
+        for search in (search_itunes,):
             try:
                 found.update(search(song, fetch=fetch))
             except Exception as e:

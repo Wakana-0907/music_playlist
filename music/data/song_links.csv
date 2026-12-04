@@ -1,12 +1,12 @@
 # 担当：音楽×地図の接続　このファイルの役割：各音楽アプリの曲ページの URL。空欄なら検索ページへのリンクになる。music/README.md を参照
-id,spotify,apple_music,apple_preview,amazon_music,line_music,soundcloud,deezer
-s001,,,,,,,
-s002,,,,,,,
-s003,,,,,,,
-s004,,,,,,,
-s005,,,,,,,
-s006,,,,,,,
-s007,,,,,,,
-s008,,,,,,,
-s009,,,,,,,
-s010,,,,,,,
+id,spotify,apple_music,apple_preview
+s001,,,
+s002,,,
+s003,,,
+s004,,,
+s005,,,
+s006,,,
+s007,,,
+s008,,,
+s009,,,
+s010,,,

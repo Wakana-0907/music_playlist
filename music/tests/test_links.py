@@ -26,7 +26,6 @@ def test_known_urls_and_youtube_id_become_direct_links():
     song_links = {"s001": {"spotify": "https://open.spotify.com/track/XYZ123"}}
     result = {item["service"]: item for item in links.build_links(song, song_links)}
     assert result["spotify"] == {"service": "spotify", "label": "Spotify", "url": "https://open.spotify.com/track/XYZ123", "direct": True}
-    assert result["youtube"]["url"] == "https://www.youtube.com/watch?v=abcdefghijk"
     assert result["youtube_music"]["url"] == "https://music.youtube.com/watch?v=abcdefghijk"
     assert result["apple_music"]["direct"] is False
 
@@ -45,7 +44,7 @@ def test_players():
 
 def test_song_links_file_round_trip(tmp_path):
     path = str(tmp_path / "song_links.csv")
-    data = {"s001": {"spotify": "https://open.spotify.com/track/A", "deezer": "https://www.deezer.com/track/1"}, "s002": {}}
+    data = {"s001": {"spotify": "https://open.spotify.com/track/A", "apple_music": "https://music.apple.com/jp/x"}, "s002": {}}
     links.save_song_links(data, ["s001", "s002"], path=path)
     assert links.load_song_links(path=path) == data
 
@@ -56,20 +55,17 @@ def test_real_song_links_file_can_be_loaded():
 
 
 def fake_fetch(url):
-    if "itunes" in url:
-        return {"results": [
-            {"artistName": "別の人", "trackViewUrl": "https://music.apple.com/jp/wrong"},
-            {"artistName": "あいみょん", "trackViewUrl": "https://music.apple.com/jp/right", "previewUrl": "https://audio/p.m4a"},
-        ]}
-    return {"data": [{"artist": {"name": "ＡＩＭＹＯＮ"}, "link": "https://www.deezer.com/track/9"}]}
+    return {"results": [
+        {"artistName": "別の人", "trackViewUrl": "https://music.apple.com/jp/wrong", "previewUrl": "https://audio/wrong.m4a"},
+        {"artistName": "あいみょん", "trackViewUrl": "https://music.apple.com/jp/right", "previewUrl": "https://audio/p.m4a"},
+    ]}
 
 
 def test_fill_links_uses_only_matching_artist_and_keeps_existing():
     data = {"s001": {"apple_music": "https://music.apple.com/jp/handmade"}}
     filled = fill_links.fill_links([SONG], data, fetch=fake_fetch, wait=0)
     assert data["s001"]["apple_music"] == "https://music.apple.com/jp/handmade"  # 手で入れた URL は消さない
-    assert data["s001"]["apple_preview"] == "https://audio/p.m4a"
-    assert "deezer" not in data["s001"]  # Deezer のアーティスト名は一致しないので書かない
+    assert data["s001"]["apple_preview"] == "https://audio/p.m4a"  # アーティスト名が一致した曲のものだけ
     assert filled == 1
 
 
