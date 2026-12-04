@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ place.name }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% macro player(path, height) -%}
+<iframe title="Spotifyプレイヤー" src="https://open.spotify.com/embed/{{ path }}?utm_source=generator" height="{{ height }}" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>
+{%- endmacro %}
+
+<main class="screen">
+
+  <a class="back" href="{{ url_for('map_page') }}">← マップ</a>
+
+  <header>
+    <h1>{{ place.name }}</h1>
+    <p class="sub">{{ place.type }} ・ いま {{ place.now.weather }}・{{ place.now.time }}</p>
+  </header>
+
+  <section>
+    <h2>おすすめの1曲</h2>
+    <p class="title">{{ place.top.title }}</p>
+    <p class="artist">{{ place.top.artist }}</p>
+    {{ player(place.top.spotify, 152) }}
+  </section>
+
+  <section>
+    <h2>プレイリスト</h2>
+    <ul class="list">
+      {% for pl in place.playlists %}
+      <li>
+        <details>
+          <summary class="row"><span>{{ pl.name }}</span><span class="muted">{{ pl.count }}曲</span></summary>
+          <div class="pl-player">{{ player(pl.spotify, 352) }}</div>
+        </details>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section>
+    <h2>訪れた回数・履歴</h2>
+    <p class="big">{{ place.visits.count }}<small>回</small></p>
+    {% if place.visits.history %}
+    <ul class="list hist">
+      {% for h in place.visits.history %}
+      <li>
+        <span class="when">{{ h.date }} {{ h.time }}</span>
+        <span>{{ h.title }} <span class="muted">・{{ h.weather }}</span>
+          <span class="a">{{ h.artist }}</span>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">まだ履歴がありません</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>みんなのランキング</h2>
+    <nav class="seg" aria-label="ランキングの範囲">
+      <a href="{{ url_for('pin', place_id=place_id, range='same') }}" {% if range_key == 'same' %}aria-current="true"{% endif %}>同じ天気のとき</a>
+      <a href="{{ url_for('pin', place_id=place_id, range='all') }}" {% if range_key == 'all' %}aria-current="true"{% endif %}>すべて</a>
+    </nav>
+    <ol class="list rank">
+      {% for r in ranking %}
+      <li>
+        <span class="no">{{ loop.index }}</span>
+        <span class="body">{{ r.title }}<span class="a">{{ r.artist }}</span></span>
+        <span class="n">{{ r.count }}人</span>
+      </li>
+      {% else %}
+      <li class="muted">まだデータがありません</li>
+      {% endfor %}
+    </ol>
+  </section>
+
+</main>
+</body>
+</html>

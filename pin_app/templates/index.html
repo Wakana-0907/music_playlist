@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>場所の一覧</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main class="screen">
+  <h1>場所の一覧</h1>
+  <p class="sub">開発用の仮ページです</p>
+  <section>
+    <ul class="list">
+      {% for id, p in places.items() %}
+      <li><a class="row" href="{{ url_for('pin', place_id=id) }}"><span>{{ p.name }}</span><span class="muted">{{ p.type }}</span></a></li>
+      {% endfor %}
+    </ul>
+  </section>
+</main>
+</body>
+</html>
