@@ -57,14 +57,15 @@ def closeness(lat, lon, landmark):
     """
     何をする関数か：押した場所が、ゆかりの地の範囲にどれだけ入っているかを 0〜1 で返す。
     引数：lat, lon … 押した場所、landmark … load_landmarks() の1件
-    戻り値：範囲（radius_km）の中なら 1、範囲の2倍までなら 0.5、それより遠ければ 0
+    戻り値：範囲（radius_km）の中なら 1。そこから離れるほど少しずつ下がり、範囲の2倍の距離で 0 になる
     """
     d = distance_km(lat, lon, landmark["lat"], landmark["lon"])
-    if d <= landmark["radius_km"]:
+    radius = landmark["radius_km"]
+    if d <= radius:
         return 1.0
-    if d <= landmark["radius_km"] * 2:
-        return 0.5
-    return 0.0
+    if d >= radius * 2:
+        return 0.0
+    return round(1.0 - (d - radius) / radius, 2)
 
 
 def best_place(lat, lon, place_names, landmarks):
@@ -74,16 +75,18 @@ def best_place(lat, lon, place_names, landmarks):
         lat, lon    … 押した場所
         place_names … 曲のゆかりの地の名前のリスト（例：["湘南", "茅ヶ崎"]）
         landmarks   … load_landmarks() の戻り値
-    戻り値：(名前, 0〜1 の近さ)。どこにも近くなければ (None, 0.0)
+    戻り値：(名前, 0〜1 の近さ)。どこにも近くなければ (None, 0.0)。
+            近さが同じなら、範囲の狭い（より具体的な）地名を選ぶ（例：「湘南」より「鎌倉」）
     """
     best_name = None
-    best_value = 0.0
+    best_key = (0.0, 0.0)
     for name in place_names:
         landmark = landmarks.get(name)
         if landmark is None:
             continue
         value = closeness(lat, lon, landmark)
-        if value > best_value:
+        key = (value, -landmark["radius_km"])
+        if value > 0 and key > best_key:
             best_name = name
-            best_value = value
-    return best_name, best_value
+            best_key = key
+    return best_name, best_key[0]

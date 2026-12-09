@@ -21,13 +21,14 @@ TEST_RULES = {
 }
 
 # テスト用の曲
+# アーティストは全部別にしておく（同じアーティストは2曲までしか並ばないため）
 TEST_SONGS = [
-    {"id": "t1", "title": "曲1", "artist": "A", "youtube_id": "", "moods": ["しっとり"]},
-    {"id": "t2", "title": "曲2", "artist": "A", "youtube_id": "", "moods": ["穏やか", "開放的"]},
-    {"id": "t3", "title": "曲3", "artist": "A", "youtube_id": "", "moods": ["開放的"]},
-    {"id": "t4", "title": "曲4", "artist": "A", "youtube_id": "", "moods": ["アップテンポ"]},
-    {"id": "t5", "title": "曲5", "artist": "A", "youtube_id": "", "moods": ["和風"]},
-    {"id": "t6", "title": "曲6", "artist": "A", "youtube_id": "", "moods": ["ノスタルジック"]},
+    {"id": "t1", "title": "曲1", "artist": "A1", "youtube_id": "", "moods": ["しっとり"]},
+    {"id": "t2", "title": "曲2", "artist": "A2", "youtube_id": "", "moods": ["穏やか", "開放的"]},
+    {"id": "t3", "title": "曲3", "artist": "A3", "youtube_id": "", "moods": ["開放的"]},
+    {"id": "t4", "title": "曲4", "artist": "A4", "youtube_id": "", "moods": ["アップテンポ"]},
+    {"id": "t5", "title": "曲5", "artist": "A5", "youtube_id": "", "moods": ["和風"]},
+    {"id": "t6", "title": "曲6", "artist": "A6", "youtube_id": "", "moods": ["ノスタルジック"]},
 ]
 
 PARK_SUNNY_NOON = {"place_type": "公園・自然", "weather": "晴れ", "time_of_day": "昼"}
@@ -68,7 +69,8 @@ def test_feedback_changes_ranking():
     ids = [s["id"] for s in result["songs"]]
     assert ids[0] == "t4"                      # 一致0 ＋ いいね3 ＝ 3点で1位
     assert "いいね評価で加点" in result["songs"][0]["reason"]
-    assert ids.index("t3") < ids.index("t2")   # t2 は 2点 − 2 ＝ 0点まで下がる
+    assert ids[1] == "t3"                      # t2 は 2点 − 2 ＝ 0点まで下がり、1点の t3 より下になる
+    # （0点どうしの並び順は日付と場所で入れ替わるので、t2 が5曲に入るかどうかは決まっていない）
 
 
 def test_real_data_files_can_be_loaded():

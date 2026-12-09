@@ -4,12 +4,17 @@
 #     1. 状況（場所の種類・天気・時間帯）ごとに、data/rules.json の点数をムードタグへ加算し、上位2つを採用する
 #     2. 曲ごとに、次の項目が当てはまれば点数を足す（点数の重みは rules.json の "weights"）
 #          ゆかりの地 … 押した場所が、曲の places（例：湘南）の範囲に入っている   （data/landmarks.csv）
-#          季節       … 今の月・季節が、曲の seasons（例：7|8、夏）に入っている
-#          時間帯     … 今の時間帯が、曲の times（例：夕方|夜）に入っている
+#                       範囲の狭い具体的な地名（鎌倉など、5km 以内）なら少し加点
+#          季節       … 今の日付・月・季節が、曲の seasons に入っている
+#                       （日付 12/24 ＞ 月 7|8 ＞ 季節名 夏 の順に点が高い。季節の決まった曲が季節外れなら減点）
+#          時間帯     … 今の時間帯が、曲の times（例：夕方|夜）に入っている（時間帯の決まった曲が合わなければ少し減点）
 #          場面       … 押した場所の種類が、曲の scenes（例：海・川沿い）に入っている
+#          天気       … 今の天気が、曲の weathers（例：雨）に入っている（天気が分かるときだけ）
 #          ムード     … 採用したムードタグと、曲の moods が一致した数
 #          評価       … いいね +1／合わない -1
-#     3. 点数の高い順に最大5曲を返す。各曲に「なぜ選ばれたか」の説明文（reason）を付ける
+#     3. 点数の高い順に最大5曲を返す。ただし同じアーティストは2曲まで（いろいろな曲が出るように）。
+#        同点の曲は、日付と場所で決まる順番に並べる（同じ日・同じ場所なら毎回同じ、日や場所が変わると入れ替わる）
+#        各曲に「なぜ選ばれたか」の説明文（reason）を付ける
 #   機械学習は使わない。点数の調整は rules.json を、曲の特徴の追加は songs.csv を書き換えるだけで行える。
 #
 #   例：8月の17時、江ノ島の海岸で押した場合
@@ -17,6 +22,7 @@
 #     ゆかりの地5 ＋ 季節3 ＋ 時間帯2 ＋ 場面2 ＋ ムード1 ＝ 13点 で1位になる
 
 import csv
+import hashlib
 import json
 import os
 
@@ -30,12 +36,22 @@ SONGS_PATH = os.path.join(BASE_DIR, "data", "songs.csv")
 # 調整用の設定値
 MAX_SONGS = 5          # 返す曲の最大数
 TOP_MOOD_COUNT = 2     # 採用するムードタグの数
+MAX_PER_ARTIST = 2     # 同じアーティストの曲は何曲まで並べるか
 
 # 状況のうち、rules.json で点数を見る項目
 CONTEXT_KEYS = ["place_type", "weather", "time_of_day"]
 
 # 点数の重み。rules.json に "weights" があればそちらを優先する
-DEFAULT_WEIGHTS = {"place": 5, "season": 3, "time": 2, "scene": 2, "mood": 1, "feedback": 1}
+DEFAULT_WEIGHTS = {
+    "place": 5, "place_specific": 1,
+    "date": 5, "season": 3, "season_name": 2, "off_season": -4,
+    "weather": 3,
+    "time": 2, "off_time": -1,
+    "scene": 2, "mood": 1, "feedback": 1,
+}
+
+# この範囲（km）以下のゆかりの地は「具体的な地名」として place_specific を足す
+SPECIFIC_PLACE_KM = 5
 
 # 月 → 季節。rules.json に "season_by_month" があればそちらを優先する
 DEFAULT_SEASON_BY_MONTH = {
@@ -44,7 +60,7 @@ DEFAULT_SEASON_BY_MONTH = {
 }
 
 # songs.csv の「|」区切りの列
-LIST_COLUMNS = ["moods", "seasons", "times", "scenes", "places"]
+LIST_COLUMNS = ["moods", "seasons", "times", "scenes", "places", "weathers"]
 
 
 def load_rules(path=RULES_PATH):
@@ -176,27 +192,41 @@ def match_features(song, context, rules, landmarks):
         context   … 状況の辞書。"lat", "lon", "month" が無い項目は調べない
         rules     … load_rules() の戻り値
         landmarks … landmarks.load_landmarks() の戻り値
-    戻り値：{"place": (名前, 0〜1), "season": 一致した季節か月 か None, "time": 時間帯 か None, "scene": 場面 か None}
+    戻り値：{"place": (名前, 0〜1), "season": 一致した季節か月 か None, "time": 時間帯 か None,
+             "scene": 場面 か None, "weather": 天気 か None}
     """
-    found = {"place": (None, 0.0), "season": None, "time": None, "scene": None}
+    found = {"place": (None, 0.0), "season": None, "season_level": None, "off_season": False,
+             "time": None, "off_time": False, "scene": None, "weather": None}
 
     if song.get("places") and context.get("lat") is not None and context.get("lon") is not None:
         found["place"] = landmarks_module.best_place(context["lat"], context["lon"], song["places"], landmarks)
 
     month = context.get("month")
     if song.get("seasons") and month:
-        if str(month) in song["seasons"]:
+        day = context.get("day")
+        if day and (str(month) + "/" + str(day)) in song["seasons"]:
+            found["season"] = str(month) + "月" + str(day) + "日"
+            found["season_level"] = "date"
+        elif str(month) in song["seasons"]:
             found["season"] = str(month) + "月"
+            found["season_level"] = "season"
+        elif season_of(month, rules) in song["seasons"]:
+            found["season"] = season_of(month, rules)
+            found["season_level"] = "season_name"
         else:
-            season = season_of(month, rules)
-            if season in song["seasons"]:
-                found["season"] = season
+            found["off_season"] = True
 
-    if context.get("time_of_day") in song.get("times", []):
-        found["time"] = context["time_of_day"]
+    if song.get("times") and context.get("time_of_day"):
+        if context["time_of_day"] in song["times"]:
+            found["time"] = context["time_of_day"]
+        else:
+            found["off_time"] = True
 
     if context.get("place_type") in song.get("scenes", []):
         found["scene"] = context["place_type"]
+
+    if context.get("weather") and context["weather"] in song.get("weathers", []):
+        found["weather"] = context["weather"]
 
     return found
 
@@ -217,6 +247,8 @@ def make_reason(matched_tags, feedback_score, features=None):
             parts.append(place_name + "ゆかりの曲" + ("" if closeness >= 1 else "（少し離れています）"))
         if features["season"]:
             parts.append(features["season"] + "の曲")
+        if features.get("weather"):
+            parts.append(features["weather"] + "の日に合う")
         if features["time"]:
             parts.append(features["time"] + "に合う")
         if features["scene"]:
@@ -258,18 +290,68 @@ def score_song(song, top_tags, feedback_scores, context=None, rules=None, landma
         if tag in top_tags:
             matched_tags.append(tag)
 
-    features = match_features(song, context or {}, rules, landmarks or {})
+    landmarks = landmarks or {}
+    features = match_features(song, context or {}, rules, landmarks)
 
     feedback_score = feedback_scores.get(song["id"], 0)
     score = len(matched_tags) * weights["mood"] + feedback_score * weights["feedback"]
-    score += features["place"][1] * weights["place"]
-    if features["season"]:
-        score += weights["season"]
+
+    place_name, closeness = features["place"]
+    score += closeness * weights["place"]
+    if place_name and closeness >= 1 and landmarks[place_name]["radius_km"] <= SPECIFIC_PLACE_KM:
+        score += weights["place_specific"]
+
+    if features["season_level"]:
+        score += weights[features["season_level"]]
+    if features["off_season"]:
+        score += weights["off_season"]
     if features["time"]:
         score += weights["time"]
+    if features["off_time"]:
+        score += weights["off_time"]
     if features["scene"]:
         score += weights["scene"]
-    return score, matched_tags, feedback_score, features
+    if features.get("weather"):
+        score += weights["weather"]
+    return round(score, 2), matched_tags, feedback_score, features
+
+
+def tie_breaker(song_id, context):
+    """
+    何をする関数か：同点の曲の並び順を決める数を作る。日付と場所（約1km 単位）が同じなら毎回同じ数になる。
+    引数：song_id … 曲のID、context … 状況の辞書（"date", "lat", "lon" を使う。無ければ使わない）
+    戻り値：0〜1 の数
+    """
+    lat = context.get("lat")
+    lon = context.get("lon")
+    seed = "|".join([
+        str(song_id),
+        str(context.get("date", "")),
+        str(round(lat, 2)) if lat is not None else "",
+        str(round(lon, 2)) if lon is not None else "",
+    ])
+    return int(hashlib.md5(seed.encode("utf-8")).hexdigest()[:8], 16) / 0xFFFFFFFF
+
+
+def pick_varied(candidates, count=MAX_SONGS, max_per_artist=MAX_PER_ARTIST):
+    """
+    何をする関数か：点数順に並んだ候補から、同じアーティストが偏らないように count 曲選ぶ。
+    引数：candidates … 点数の高い順の曲のリスト、count … 選ぶ数、max_per_artist … 1アーティストあたりの上限
+    戻り値：選んだ曲のリスト（足りなければ、上限を超えた曲で埋める）
+    """
+    picked = []
+    skipped = []
+    per_artist = {}
+    for song in candidates:
+        artist = song.get("artist", "")
+        if per_artist.get(artist, 0) >= max_per_artist:
+            skipped.append(song)
+            continue
+        per_artist[artist] = per_artist.get(artist, 0) + 1
+        picked.append(song)
+        if len(picked) == count:
+            return picked
+    return (picked + skipped)[:count]
 
 
 def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=None):
@@ -313,7 +395,6 @@ def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=N
             "reason": make_reason(matched_tags, feedback_score, features),
         })
 
-    # 点数の高い順に並べる。同点のときは songs.csv の上にある曲が前になる
-    # TODO(D1): 毎回同じ曲ばかりにならないよう、同点の曲の順番を入れ替える工夫を入れる。ヒント：random.shuffle() してから sort する
-    candidates.sort(key=get_score, reverse=True)
-    return {"moods": moods, "songs": candidates[:MAX_SONGS]}
+    # 点数の高い順に並べる。同点のときは tie_breaker() の順（日付と場所で決まる）
+    candidates.sort(key=lambda item: (-item["score"], tie_breaker(item["id"], context)))
+    return {"moods": moods, "songs": pick_varied(candidates)}

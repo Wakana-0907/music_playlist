@@ -91,23 +91,38 @@ for _place_type in list(KIND_TO_PLACE_TYPE.values()) + list(LAYER_PREFIX_TO_PLAC
     assert _place_type in PLACE_TYPES, "PLACE_TYPES に無い種類が変換表にあります：" + _place_type
 
 
-def to_place_type(kind="", subclass="", layer=""):
+# 地図の分類で決まらなかったとき、場所の名前の「終わり方」で決める（例：「品川駅」→ 駅、「片瀬西浜」→ 浜）
+NAME_ENDINGS_TO_PLACE_TYPE = [
+    (("駅", "商店街", "横丁", "センター街", "モール", "ストリート"), "駅・繁華街"),
+    (("神社", "寺", "大社", "神宮", "稲荷", "八幡宮", "天満宮", "城", "城跡", "史跡"), "神社・寺・史跡"),
+    (("海岸", "海浜", "海水浴場", "ビーチ", "浜", "岬", "港", "湾", "灯台", "川", "湖", "池", "運河", "島"), "海・川沿い"),
+    (("公園", "庭園", "植物園", "緑地", "森", "山", "岳", "丘", "高原", "広場", "動物園"), "公園・自然"),
+]
+
+
+def to_place_type(kind="", subclass="", layer="", name=""):
     """
     何をする関数か：地図で押した場所の分類から、推薦用の「場所の種類」を決める。
     引数：
         kind     … 地図の大きな分類（例："park"）。無ければ空文字
         subclass … 地図の細かい分類（例："garden"）。無ければ空文字
         layer    … 押した文字のレイヤー名（例："water_name_point_label"）。無ければ空文字
+        name     … 場所の名前（例："片瀬西浜"）。分類で決まらないときに使う
     戻り値：PLACE_TYPES のどれか（例："公園・自然"）。分からなければ "その他"
     """
-    for name in (subclass, kind):
-        key = str(name or "").strip().lower()
+    for category in (subclass, kind):
+        key = str(category or "").strip().lower()
         if key in KIND_TO_PLACE_TYPE:
             return KIND_TO_PLACE_TYPE[key]
 
     layer_text = str(layer or "")
     for prefix, place_type in LAYER_PREFIX_TO_PLACE_TYPE.items():
         if layer_text.startswith(prefix):
+            return place_type
+
+    name_text = str(name or "").strip()
+    for endings, place_type in NAME_ENDINGS_TO_PLACE_TYPE:
+        if name_text.endswith(endings):
             return place_type
 
     return OTHER

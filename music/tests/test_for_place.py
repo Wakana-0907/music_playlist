@@ -15,7 +15,7 @@ from music.for_place import PlaceError, recommend_for_place  # noqa: E402
 
 # 檜野/map_ui の地図で「牡丹町公園」を押したときに返ってくる形
 PARK = {"id": 1, "name": "牡丹町公園", "lat": 35.6705, "lon": 139.7960, "kind": "park", "subclass": "park", "layer": "musiz-place-label"}
-EVENING = datetime(2026, 12, 4, 17, 0)
+EVENING = datetime(2026, 12, 4, 16, 0)  # 12月の東京は 16:27 ごろ日の入り → 16時は夕方
 
 
 def sunny(lat, lon):
@@ -26,7 +26,8 @@ def test_park_in_the_evening():
     result = recommend_for_place(PARK, now=EVENING, get_weather=sunny, song_links={})
     assert result["place"] == {"name": "牡丹町公園", "lat": 35.6705, "lon": 139.7960}
     assert result["context"] == {
-        "place_type": "公園・自然", "weather": "晴れ", "time_of_day": "夕方", "month": 12, "season": "冬",
+        "place_type": "公園・自然", "weather": "晴れ", "time_of_day": "夕方", "sunrise": "06:34", "sunset": "16:27",
+        "month": 12, "day": 4, "date": "2026-12-04", "season": "冬",
         "place_name": "牡丹町公園", "lat": 35.6705, "lon": 139.7960,
     }
     assert len(result["moods"]) > 0
@@ -41,11 +42,12 @@ def test_every_song_has_links_for_every_service_and_players():
         assert song["reason"] != ""
 
 
-def test_weather_failure_falls_back_to_default():
+def test_weather_failure_means_unknown():
     def broken(lat, lon):
         raise OSError("network down")
     result = recommend_for_place(PARK, now=EVENING, get_weather=broken, song_links={})
-    assert result["context"]["weather"] == "晴れ"
+    assert result["context"]["weather"] is None
+    assert len(result["songs"]) > 0
 
 
 def test_lng_key_is_also_accepted_and_name_can_be_missing():
@@ -93,3 +95,63 @@ def test_far_away_place_gets_no_shonan_points():
     result = recommend_for_place(marunouchi, now=datetime(2026, 8, 15, 21, 0), get_weather=sunny, song_links={})
     assert result["songs"][0]["title"] == "丸ノ内サディスティック"
     assert all("湘南" not in song["reason"] for song in result["songs"])
+
+
+def rainy(lat, lon):
+    return "雨"
+
+
+def test_past_or_future_time_does_not_use_live_weather():
+    """?at= で過去・未来の日時を試すときは、今の天気を使わない（ネットにもつながない）"""
+    result = recommend_for_place(PARK, now=datetime(2020, 8, 15, 17, 0), song_links={})
+    assert result["context"]["weather"] is None
+
+
+def test_time_of_day_follows_the_sun():
+    """同じ17時でも、8月の江ノ島は夕方、12月はもう夜"""
+    august = recommend_for_place(ENOSHIMA_BEACH, now=datetime(2026, 8, 15, 17, 0), get_weather=sunny, song_links={})
+    december = recommend_for_place(ENOSHIMA_BEACH, now=datetime(2026, 12, 15, 17, 30), get_weather=sunny, song_links={})
+    assert august["context"]["time_of_day"] == "夕方"
+    assert december["context"]["time_of_day"] == "夜"
+
+
+def test_christmas_eve_night_picks_a_christmas_song_even_at_enoshima():
+    """12/24の夜は、江ノ島でも夏の曲ではなくクリスマスの曲が1位（季節外れの曲は減点）"""
+    result = recommend_for_place(ENOSHIMA_BEACH, now=datetime(2026, 12, 24, 21, 0), get_weather=sunny, song_links={})
+    assert result["songs"][0]["title"] in ("クリスマス・イブ", "恋人がサンタクロース")
+    assert all(song["title"] != "真夏の果実" for song in result["songs"][:3])
+
+
+def test_kyoto_temple_in_autumn_picks_kyoto_songs():
+    kiyomizu = {"name": "清水寺", "lat": 34.9949, "lon": 135.7850, "kind": "place_of_worship"}
+    result = recommend_for_place(kiyomizu, now=datetime(2026, 10, 10, 16, 0), get_weather=sunny, song_links={})
+    top_two = {song["title"] for song in result["songs"][:2]}
+    assert top_two == {"京都の恋", "女ひとり"}
+
+
+def test_specific_place_beats_wide_area():
+    """鎌倉では、「湘南」全体の曲より「鎌倉」の曲が上（範囲の狭い地名を優先）"""
+    hachimangu = {"name": "鶴岡八幡宮", "lat": 35.3259, "lon": 139.5564, "kind": "place_of_worship"}
+    result = recommend_for_place(hachimangu, now=datetime(2026, 4, 5, 13, 0), get_weather=sunny, song_links={})
+    assert result["songs"][0]["title"] == "鎌倉物語"
+
+
+def test_rain_boosts_rain_songs():
+    park_night = datetime(2026, 6, 20, 22, 0)
+    dry = recommend_for_place(PARK, now=park_night, get_weather=sunny, song_links={})
+    wet = recommend_for_place(PARK, now=park_night, get_weather=rainy, song_links={})
+    assert wet["songs"][0]["title"] == "Rain"
+    assert dry["songs"][0]["title"] != "Rain"
+
+
+def test_same_artist_at_most_twice():
+    """湘南の夏はサザンの曲が多いが、5曲の中には2曲まで"""
+    result = recommend_for_place(ENOSHIMA_BEACH, now=datetime(2026, 8, 15, 17, 0), get_weather=sunny, song_links={})
+    artists = [song["artist"] for song in result["songs"]]
+    assert max(artists.count(artist) for artist in artists) <= 2
+
+
+def test_name_is_used_when_map_category_is_unknown():
+    station = {"name": "品川駅", "lat": 35.6285, "lon": 139.7388}
+    result = recommend_for_place(station, now=EVENING, get_weather=sunny, song_links={})
+    assert result["context"]["place_type"] == "駅・繁華街"

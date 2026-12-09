@@ -62,10 +62,12 @@ def show_songs(place: dict) -> None:
     _styles()
     context = result["context"]
     moods = "".join(f"<span class='mood'>{html.escape(m['tag'])}</span>" for m in result["moods"])
+    weather = context.get("weather") or "天気不明"
+    sun = f"（日の入り {context['sunset']}）" if context.get("sunset") else ""
     st.markdown(
         "<p class='section-title songs-title'>この場所に合う曲</p>"
-        f"<p class='songs-context'>{html.escape(context['place_type'])} ・ {html.escape(context['weather'])} ・ "
-        f"{html.escape(context['time_of_day'])} ・ {html.escape(context['season'])}（{context['month']}月）</p>"
+        f"<p class='songs-context'>{html.escape(context['place_type'])} ・ {html.escape(weather)} ・ "
+        f"{html.escape(context['time_of_day'])}{html.escape(sun)} ・ {html.escape(context['season'])}（{context['month']}月{context['day']}日）</p>"
         f"<div class='moods'>{moods}</div>",
         unsafe_allow_html=True,
     )
