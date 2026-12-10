@@ -155,3 +155,10 @@ def test_name_is_used_when_map_category_is_unknown():
     station = {"name": "品川駅", "lat": 35.6285, "lon": 139.7388}
     result = recommend_for_place(station, now=EVENING, get_weather=sunny, song_links={})
     assert result["context"]["place_type"] == "駅・繁華街"
+
+
+def test_count_can_be_increased_for_checking():
+    result = recommend_for_place(PARK, now=EVENING, get_weather=sunny, song_links={}, count=10)
+    assert len(result["songs"]) == 10
+    for song in result["songs"]:
+        assert sum(value for _, value in song["points"]) == song["score"]

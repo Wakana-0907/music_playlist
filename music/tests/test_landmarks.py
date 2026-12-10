@@ -77,3 +77,13 @@ def test_weights_can_be_changed_in_rules():
     rules = {"weights": {"place": 100}}
     full = {"lat": 35.2995, "lon": 139.4805}
     assert recommender.score_song(dict(SONG, moods=[]), [], {}, full, rules, LANDMARKS)[0] == 100
+
+
+def test_points_add_up_to_the_score():
+    """画面に出す点数の内訳を足すと、点数と同じになる"""
+    rules = {"weights": {"place": 5, "season": 3, "time": 2, "scene": 2, "mood": 1, "feedback": 1}}
+    full = {"place_type": "海・川沿い", "time_of_day": "夕方", "month": 8, "lat": 35.2995, "lon": 139.4805}
+    score, _, _, features = recommender.score_song(SONG, ["開放的"], {"x": 2}, full, rules, LANDMARKS)
+    assert sum(value for _, value in features["points"]) == score == 15
+    assert ("ゆかりの地（湘南）", 5.0) in features["points"]
+    assert ("評価", 2) in features["points"]

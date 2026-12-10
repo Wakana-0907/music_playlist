@@ -280,7 +280,8 @@ def score_song(song, top_tags, feedback_scores, context=None, rules=None, landma
         top_tags        … 採用したムードタグのリスト（例：["開放的", "ノスタルジック"]）
         feedback_scores … {曲のID: 評価点} の辞書
         context, rules, landmarks … ゆかりの地・季節・時間帯・場面の加点に使う（省略するとムードと評価だけ）
-    戻り値：(点数, 一致したタグのリスト, 評価点, match_features() の戻り値) の4つ
+    戻り値：(点数, 一致したタグのリスト, 評価点, match_features() の戻り値) の4つ。
+            match_features() の戻り値には "points"（[(項目名, 点数), ...] の内訳）も入る
     """
     rules = rules or {}
     weights = get_weights(rules)
@@ -294,25 +295,33 @@ def score_song(song, top_tags, feedback_scores, context=None, rules=None, landma
     features = match_features(song, context or {}, rules, landmarks)
 
     feedback_score = feedback_scores.get(song["id"], 0)
-    score = len(matched_tags) * weights["mood"] + feedback_score * weights["feedback"]
 
+    # 点数の内訳。画面で「なぜこの点数か」を確かめられるように、項目ごとに残す
+    points = []
     place_name, closeness = features["place"]
-    score += closeness * weights["place"]
-    if place_name and closeness >= 1 and landmarks[place_name]["radius_km"] <= SPECIFIC_PLACE_KM:
-        score += weights["place_specific"]
-
+    if place_name and closeness > 0:
+        points.append(("ゆかりの地（" + place_name + "）", round(closeness * weights["place"], 2)))
+        if closeness >= 1 and landmarks[place_name]["radius_km"] <= SPECIFIC_PLACE_KM:
+            points.append(("具体的な地名", weights["place_specific"]))
     if features["season_level"]:
-        score += weights[features["season_level"]]
+        points.append((features["season"], weights[features["season_level"]]))
     if features["off_season"]:
-        score += weights["off_season"]
-    if features["time"]:
-        score += weights["time"]
-    if features["off_time"]:
-        score += weights["off_time"]
-    if features["scene"]:
-        score += weights["scene"]
+        points.append(("季節外れ", weights["off_season"]))
     if features.get("weather"):
-        score += weights["weather"]
+        points.append((features["weather"], weights["weather"]))
+    if features["time"]:
+        points.append((features["time"], weights["time"]))
+    if features["off_time"]:
+        points.append(("時間帯外れ", weights["off_time"]))
+    if features["scene"]:
+        points.append((features["scene"], weights["scene"]))
+    if matched_tags:
+        points.append(("ムード×" + str(len(matched_tags)), len(matched_tags) * weights["mood"]))
+    if feedback_score:
+        points.append(("評価", feedback_score * weights["feedback"]))
+
+    features["points"] = points
+    score = sum(value for _, value in points)
     return round(score, 2), matched_tags, feedback_score, features
 
 
@@ -354,7 +363,7 @@ def pick_varied(candidates, count=MAX_SONGS, max_per_artist=MAX_PER_ARTIST):
     return (picked + skipped)[:count]
 
 
-def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=None):
+def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=None, count=MAX_SONGS):
     """
     何をする関数か：状況から、おすすめの曲を最大 MAX_SONGS 曲選ぶ。
     引数：
@@ -362,7 +371,8 @@ def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=N
                           "month"（1〜12）、"lat"・"lon"（押した場所）があれば季節・ゆかりの地も使う
         feedback_scores … {曲のID: 評価点} の辞書（省略すると評価なし）
         rules, songs, landmarks … テスト用。省略すると data フォルダのファイルを読み込む
-    戻り値：{"moods": [...], "songs": [...]} の辞書
+        count           … 返す曲の数（検証用に増やせる）
+    戻り値：{"moods": [...], "songs": [...]} の辞書。各曲の "points" は点数の内訳 [(項目名, 点数), ...]
     """
     if feedback_scores is None:
         feedback_scores = {}
@@ -392,9 +402,10 @@ def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=N
             "youtube_id": song["youtube_id"],
             "moods": song["moods"],
             "score": score,
+            "points": features["points"],
             "reason": make_reason(matched_tags, feedback_score, features),
         })
 
     # 点数の高い順に並べる。同点のときは tie_breaker() の順（日付と場所で決まる）
     candidates.sort(key=lambda item: (-item["score"], tie_breaker(item["id"], context)))
-    return {"moods": moods, "songs": pick_varied(candidates)}
+    return {"moods": moods, "songs": pick_varied(candidates, count=count)}
