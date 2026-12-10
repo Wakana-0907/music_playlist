@@ -1,0 +1,4 @@
+# このファイルの役割：アプリを動かすのに必要な Python ライブラリの一覧。pip install -r requirements.txt で入れる
+# 地図と曲の推薦（檜野/app.py・music/）は streamlit 以外は Python の標準機能だけで動く。テストに pytest を使う
+streamlit>=1.40
+pytest>=8.0
