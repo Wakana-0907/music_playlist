@@ -1,0 +1,5 @@
+# このフォルダで Git に登録しないファイル
+__pycache__/
+*.pyc
+.pytest_cache/
+tools/cache/

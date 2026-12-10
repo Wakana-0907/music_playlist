@@ -1,0 +1,247 @@
+"""地図で押した場所のカードの下に、おすすめの曲を出す。
+
+担当：音楽×地図の接続
+曲を選ぶのは music/for_place.py の recommend_for_place()。このファイルは画面に並べるだけ。
+app.py からは show_songs(place) を1回呼ぶ。
+
+推薦の検証用に、曲の一覧の上の「検証：日時・天気を変えて試す」で、日付・時刻・天気を指定できる。
+点数の内訳と、上位10曲まで表示することもできる。
+URL の後ろに ?at=2026-08-15T17:00 を付けて開くと、最初からその日時が指定された状態になる。
+"""
+
+from __future__ import annotations
+
+import html
+import sys
+import zlib
+from datetime import date, datetime, time
+from pathlib import Path
+
+import streamlit as st
+import streamlit.components.v1 as components
+
+# リポジトリのフォルダ（檜野 の1つ上）を読み込み先に足して、music を import できるようにする
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path:
+    sys.path.append(_ROOT)
+
+from music.for_place import JAPAN, PlaceError, recommend_for_place  # noqa: E402
+
+
+# 検証用の選択肢
+WEATHER_CHOICES = ["自動", "晴れ", "曇り", "雨", "雪", "不明"]
+DATE_PRESETS = {
+    "春 4/5": (4, 5), "梅雨 6/20": (6, 20), "夏 8/15": (8, 15),
+    "秋 10/10": (10, 10), "クリスマス 12/24": (12, 24), "冬 1/15": (1, 15),
+}
+TIME_PRESETS = {"朝 7:00": time(7, 0), "昼 13:00": time(13, 0), "夕方 17:00": time(17, 0), "夜 21:00": time(21, 0)}
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _recommend(
+    name: str, lat: float, lon: float, kind: str, subclass: str, layer: str, at: str, weather: str, count: int
+) -> dict:
+    """同じ場所を何度も押したときに計算し直さないよう、10分間だけ結果を覚えておく。"""
+    place = {"name": name, "lat": lat, "lon": lon, "kind": kind, "subclass": subclass, "layer": layer}
+    get_weather = None
+    if weather != "自動":
+        fixed = None if weather == "不明" else weather
+        get_weather = lambda _lat, _lon: fixed  # noqa: E731
+    return recommend_for_place(place, now=_parse_at(at), get_weather=get_weather, count=count)
+
+
+def _apply_date_preset() -> None:
+    picked = st.session_state.get("check_date_preset")
+    if picked in DATE_PRESETS:
+        month, day = DATE_PRESETS[picked]
+        st.session_state.check_date = date(datetime.now(JAPAN).year, month, day)
+        st.session_state.check_use = True
+
+
+def _apply_time_preset() -> None:
+    picked = st.session_state.get("check_time_preset")
+    if picked in TIME_PRESETS:
+        st.session_state.check_time = TIME_PRESETS[picked]
+        st.session_state.check_use = True
+
+
+def _check_settings() -> tuple[str, str, bool]:
+    """
+    検証用の設定欄を出し、(日時の文字列, 天気, 内訳を出すか) を返す。
+    日時の文字列は "2026-08-15T17:00" の形。指定しないときは空文字（＝今の日本時間）。
+    """
+    from_url = _parse_at(str(st.query_params.get("at") or ""))
+    start = from_url or datetime.now(JAPAN)
+    st.session_state.setdefault("check_use", from_url is not None)
+    st.session_state.setdefault("check_date", start.date())
+    st.session_state.setdefault("check_time", start.time().replace(second=0, microsecond=0))
+    st.session_state.setdefault("check_weather", "自動")
+    st.session_state.setdefault("check_detail", False)
+
+    with st.container(key="check"), st.expander("検証：日時・天気を変えて試す", expanded=bool(st.session_state.check_use)):
+        st.toggle("日時を指定する（オフなら今の日時）", key="check_use")
+        st.pills("季節", list(DATE_PRESETS), key="check_date_preset", on_change=_apply_date_preset)
+        st.pills("時刻", list(TIME_PRESETS), key="check_time_preset", on_change=_apply_time_preset)
+        left, right = st.columns(2)
+        with left:
+            st.date_input("日付", key="check_date", disabled=not st.session_state.check_use)
+        with right:
+            st.time_input("時刻", key="check_time", step=900, disabled=not st.session_state.check_use)
+        st.segmented_control(
+            "天気（自動＝今の日時なら実際の天気、指定した日時なら不明）", WEATHER_CHOICES, key="check_weather"
+        )
+        st.toggle("点数の内訳と上位10曲を表示", key="check_detail")
+
+    at = ""
+    if st.session_state.check_use:
+        at = datetime.combine(st.session_state.check_date, st.session_state.check_time).strftime("%Y-%m-%dT%H:%M")
+    weather = st.session_state.check_weather or "自動"
+    return at, weather, bool(st.session_state.check_detail)
+
+
+def _parse_at(text: str) -> datetime | None:
+    """URL の ?at=2026-08-15T17:00 を日時にする。無い・読めないときは None（＝今の日本時間）。"""
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text).replace(tzinfo=JAPAN)
+    except ValueError:
+        return None
+
+
+def show_songs(place: dict) -> None:
+    _styles()
+    at, weather_choice, detail = _check_settings()
+    try:
+        result = _recommend(
+            str(place.get("name") or ""),
+            float(place["lat"]),
+            float(place["lon"]),
+            str(place.get("map_kind") or ""),
+            str(place.get("map_subclass") or ""),
+            str(place.get("map_layer") or ""),
+            at,
+            weather_choice,
+            10 if detail else 5,
+        )
+    except (PlaceError, KeyError, TypeError, ValueError):
+        st.caption("この場所では曲を選べませんでした。")
+        return
+
+    context = result["context"]
+    moods = "".join(f"<span class='mood'>{html.escape(m['tag'])}</span>" for m in result["moods"])
+    weather = context.get("weather") or "天気不明"
+    sun = f"（日の入り {context['sunset']}）" if context.get("sunset") else ""
+    when = (
+        f"<p class='songs-when'>指定した日時：{html.escape(at.replace('T', ' '))}</p>" if at
+        else "<p class='songs-when now'>今の日時で選んでいます</p>"
+    )
+    st.markdown(
+        "<p class='section-title songs-title'>この場所に合う曲</p>"
+        + when +
+        f"<p class='songs-context'>{html.escape(context['place_type'])} ・ {html.escape(weather)} ・ "
+        f"{html.escape(context['time_of_day'])}{html.escape(sun)} ・ {html.escape(context['season'])}（{context['month']}月{context['day']}日）</p>"
+        f"<div class='moods'>{moods}</div>",
+        unsafe_allow_html=True,
+    )
+
+    if not result["songs"]:
+        st.caption("合う曲が見つかりませんでした。")
+        return
+
+    # app.py の「iframe を画面いっぱいの高さにする」指定が再生プレイヤーに効かないよう、
+    # 曲の一覧を songs という名前の入れ物に入れ、_styles() で高さを指定し直す
+    with st.container(key="songs"):
+        for rank, song in enumerate(result["songs"], start=1):
+            _show_song(song, rank if detail else None)
+
+
+def _points_text(song: dict) -> str:
+    """点数の内訳を「ゆかりの地（湘南） +5 ／ 8月 +3 … ＝ 13点」の形にする。"""
+    parts = []
+    for name, value in song.get("points", []):
+        number = int(value) if float(value).is_integer() else value
+        parts.append(f"{name} {'+' if value >= 0 else ''}{number}")
+    score = int(song["score"]) if float(song["score"]).is_integer() else song["score"]
+    return (" ／ ".join(parts) or "加点なし") + f" ＝ {score}点"
+
+
+def _show_song(song: dict, rank: int | None = None) -> None:
+    links = ""
+    for link in song["links"]:
+        label = link["label"] if link["direct"] else link["label"] + " で探す"
+        css = "app-link" if link["direct"] else "app-link search"
+        links += f"<a class='{css}' href='{html.escape(link['url'])}' target='_blank' rel='noopener'>{html.escape(label)}</a>"
+
+    title = (f"{rank}. " if rank else "") + song["title"]
+    detail = f"<p class='song-points'>{html.escape(_points_text(song))}</p>" if rank else ""
+    st.markdown(
+        "<div class='song-card'>"
+        f"<p class='song-title'>{html.escape(title)}</p>"
+        f"<p class='song-artist'>{html.escape(song['artist'])}</p>"
+        f"<p class='song-reason'>{html.escape(song['reason'])}</p>"
+        + detail +
+        f"<div class='app-links'>{links}</div>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    if not rank:
+        _show_player(song["players"])
+
+
+def _show_player(players: dict) -> None:
+    """画面の中で聴けるものがあれば1つだけ出す。フルで聴ける YouTube → Spotify → Apple Music の試聴 の順。"""
+    if players.get("youtube_embed"):
+        with st.container(key=_player_key("youtube", players["youtube_embed"])):
+            components.iframe(players["youtube_embed"], height=200)
+    elif players.get("spotify_embed"):
+        with st.container(key=_player_key("spotify", players["spotify_embed"])):
+            components.iframe(players["spotify_embed"], height=80)
+    elif players.get("apple_preview"):
+        st.audio(players["apple_preview"])
+
+
+def _player_key(kind: str, url: str) -> str:
+    """プレイヤーの入れ物の名前。CSS で種類ごとに高さを変えるため、名前の先頭を player_youtube / player_spotify にする。"""
+    return f"player_{kind}_{zlib.crc32(url.encode())}"
+
+
+def _styles() -> None:
+    st.markdown(
+        """
+        <style>
+        .stMarkdown .songs-title { margin-top: 1.4rem; }
+        .st-key-check [data-testid="stWidgetLabel"] p { color: #16324a !important; font-weight: 700; opacity: 1; }
+        .st-key-check [data-testid="stWidgetLabel"] { opacity: 1 !important; }
+        .stMarkdown .songs-when { margin: -0.4rem 0 0.2rem; color: #c0392b; font-size: 0.8rem; font-weight: 700; }
+        .stMarkdown .songs-when.now { color: #5c6b7a; }
+        .stMarkdown .songs-context { margin: 0 0 0.4rem; color: #5c6b7a; font-size: 0.85rem; font-weight: 700; }
+        .stMarkdown .song-points {
+            margin: 0.4rem 0 0; padding: 0.35rem 0.6rem; background: #f4f8fc; border-radius: 8px;
+            color: #16324a; font-size: 0.78rem; font-family: ui-monospace, Menlo, monospace;
+        }
+        .stMarkdown .moods { margin: 0 0 0.4rem; }
+        .stMarkdown .mood {
+            display: inline-block; margin: 0 0.35rem 0.3rem 0; padding: 0.15rem 0.7rem;
+            background: #e3f1fb; color: #1b7fbf; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
+        }
+        .stMarkdown .song-card {
+            margin: 0.6rem 0 0.2rem; padding: 0.85rem 1rem; background: #ffffff;
+            border-radius: 18px; box-shadow: 0 8px 24px rgba(22, 50, 74, 0.08);
+        }
+        .stMarkdown .song-title { margin: 0; color: #16324a; font-size: 1.05rem; font-weight: 700; }
+        .stMarkdown .song-artist { margin: 0.1rem 0 0; color: #5c6b7a; font-size: 0.85rem; }
+        .stMarkdown .song-reason { margin: 0.4rem 0 0; color: #1c2833; font-size: 0.85rem; }
+        .stMarkdown .app-links { margin-top: 0.6rem; }
+        .stMarkdown .app-link {
+            display: inline-block; margin: 0 0.4rem 0.3rem 0; padding: 0.25rem 0.75rem;
+            border: 1px solid #1b7fbf; background: #1b7fbf; color: #ffffff !important;
+            border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-decoration: none;
+        }
+        .stMarkdown .app-link.search { background: #ffffff; color: #1b7fbf !important; }
+        .st-key-songs [class*="st-key-player_youtube"] iframe { height: 200px !important; min-height: 0; border-radius: 12px; }
+        .st-key-songs [class*="st-key-player_spotify"] iframe { height: 80px !important; min-height: 0; border-radius: 12px; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
