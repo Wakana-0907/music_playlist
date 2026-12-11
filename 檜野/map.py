@@ -22,6 +22,8 @@ def label_map(
     pin: dict[str, Any] | None,
     favorites: list[dict[str, Any]] | None = None,
     landmarks: list[dict[str, Any]] | None = None,
+    mine: list[dict[str, Any]] | None = None,
+    drop_mode: bool = False,
     here: dict[str, float] | None = None,
     height: int = 560,
 ) -> dict[str, Any] | None:
@@ -33,6 +35,8 @@ def label_map(
         pin=pin,
         favorites=list(favorites or []),
         landmarks=list(landmarks or []),
+        mine=list(mine or []),
+        dropMode=bool(drop_mode),
         here=here,
         height=int(height),
         default=None,

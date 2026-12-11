@@ -45,6 +45,9 @@
       white-space: nowrap; box-shadow: 0 1px 4px rgba(22, 50, 74, 0.25);
     }
     body.zoomed .lm .name { display: block; }
+    .lm.mine .dot { background: #2a9d8f; font-size: 12px; }
+    .lm.mine .name { display: block; }
+    body.dropping #map .maplibregl-canvas { cursor: crosshair; }
     .fit-btn.maplibregl-ctrl-group button {
       width: auto; padding: 0 10px; height: 29px;
       font-size: 12px; font-weight: 700; color: #16324a; background: #fff; border: 0; cursor: pointer;
@@ -74,6 +77,7 @@
     let latest = null;
     let clickSerial = 0;
     let landmarkMarkers = [];
+    let mineMarkers = [];
 
     function send(type, extra) {
       window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, extra || {}), "*");
@@ -252,6 +256,48 @@
       });
     }
 
+    function pickMine(place) {
+      clickSerial += 1;
+      const name = String(place.name || "");
+      drawPin({ name: name, lon: Number(place.lon), lat: Number(place.lat) });
+      send("streamlit:setComponentValue", {
+        dataType: "json",
+        value: {
+          id: clickSerial,
+          name: name,
+          lat: Number(place.lat),
+          lon: Number(place.lon),
+          kind: "mine",
+          subclass: String(place.id),
+          layer: "mine"
+        }
+      });
+    }
+
+    function drawMine(args) {
+      mineMarkers.forEach((marker) => marker.remove());
+      mineMarkers = [];
+      (args.mine || []).forEach((place) => {
+        if (place.lat == null || place.lon == null) return;
+        const el = document.createElement("div");
+        el.className = "lm mine";
+        const dot = document.createElement("div");
+        dot.className = "dot";
+        dot.textContent = "\u266a";
+        const label = document.createElement("div");
+        label.className = "name";
+        label.textContent = String(place.name || "");
+        el.appendChild(dot);
+        el.appendChild(label);
+        el.title = String(place.name || "");
+        el.addEventListener("click", (event) => {
+          event.stopPropagation();
+          pickMine(place);
+        });
+        mineMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([Number(place.lon), Number(place.lat)]).addTo(map));
+      });
+    }
+
     function fitLandmarks() {
       const list = (latest && latest.landmarks) || [];
       if (!list.length) return;
@@ -356,6 +402,8 @@
       drawPin(args.pin);
       drawExtras(args);
       drawLandmarks(args);
+      drawMine(args);
+      document.body.classList.toggle("dropping", !!args.dropMode);
       syncZoom();
     }
 
@@ -383,9 +431,19 @@
         applyArgs(latest || args);
       });
       map.on("mousemove", (event) => {
-        map.getCanvas().style.cursor = pickLabel(event.point) ? "pointer" : "";
+        map.getCanvas().style.cursor = (latest && latest.dropMode) ? "crosshair" : (pickLabel(event.point) ? "pointer" : "");
       });
       map.on("click", (event) => {
+        if (latest && latest.dropMode) {
+          // ピンを立てるモード：押した場所そのものにピンを立てる
+          clickSerial += 1;
+          drawPin({ name: "ここ", lon: event.lngLat.lng, lat: event.lngLat.lat });
+          send("streamlit:setComponentValue", {
+            dataType: "json",
+            value: { id: clickSerial, name: "", lat: event.lngLat.lat, lon: event.lngLat.lng, kind: "drop", subclass: "", layer: "drop" }
+          });
+          return;
+        }
         const feature = pickLabel(event.point);
         if (!feature) return;
         const props = feature.properties || {};

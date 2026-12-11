@@ -25,7 +25,7 @@ _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.append(_ROOT)
 
-from music import recommender  # noqa: E402
+from music import accounts, recommender  # noqa: E402
 from music.links import build_links, build_players, load_song_links  # noqa: E402
 from music.for_place import JAPAN, PlaceError, recommend_for_place  # noqa: E402
 
@@ -157,6 +157,8 @@ def show_song_catalog() -> None:
     query = st.text_input("曲名・アーティストで検索", key="song_catalog_query").strip().casefold()
     song_links = load_song_links()
     songs = recommender.load_songs()
+    if not query:
+        show_ranking(songs)
     if query:
         songs = [
             song for song in songs
@@ -187,6 +189,24 @@ def show_song_catalog() -> None:
             },
             include_player=False,
         )
+
+
+def show_ranking(songs: list[dict]) -> None:
+    """みんなの「好き」とピンに付けられた回数が多い曲を、上位10曲まで出す。"""
+    by_id = {song["id"]: song for song in songs}
+    rows = [item for item in accounts.ranking(10) if item["song_id"] in by_id]
+    st.markdown("<p class='section-title'>みんなのランキング</p>", unsafe_allow_html=True)
+    if not rows:
+        st.caption("まだランキングはありません。曲の 👍 好き や、ピンに付けた曲が集まるとここに出ます。")
+        return
+    table = []
+    for number, item in enumerate(rows, start=1):
+        song = by_id[item["song_id"]]
+        detail = " · ".join(
+            part for part in (f"👍 {item['likes']}" if item["likes"] else "", f"📍 {item['pins']}" if item["pins"] else "") if part
+        )
+        table.append({"順位": number, "曲": f"{song['title']} — {song['artist']}", "みんなの反応": detail})
+    st.table(table)
 
 
 def show_weather_time_recommendations(place: dict) -> None:
@@ -252,7 +272,10 @@ def _genres() -> tuple:
 
 def _feedback() -> dict[str, int]:
     """曲ごとの評価（1＝好き、-1＝合わない）。ログインができるまでは、この画面を開いている間だけ覚える。"""
-    return st.session_state.setdefault("song_feedback", {})
+    if "song_feedback" not in st.session_state:
+        user = st.session_state.get("user") or ""
+        st.session_state["song_feedback"] = accounts.get_likes(user) if user else {}   # ログイン中の人の評価を読み込む
+    return st.session_state["song_feedback"]
 
 
 def _rate_buttons(song_id: str) -> None:
@@ -267,6 +290,9 @@ def _rate_buttons(song_id: str) -> None:
                         _feedback().pop(song_id, None)
                     else:
                         _feedback()[song_id] = value
+                    user = st.session_state.get("user")
+                    if user:
+                        accounts.set_like(user, song_id, _feedback().get(song_id, 0))   # みんなのランキング用に保存
                     st.rerun()
 
 

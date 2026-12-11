@@ -40,6 +40,17 @@ def _connect(path=None):
         )
         """
     )
+    # 👍(1)/👎(-1)。1人1曲につき1つ。みんなのランキングにも使う
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS likes (
+            username TEXT NOT NULL,
+            song_id TEXT NOT NULL,
+            value INTEGER NOT NULL,
+            PRIMARY KEY (username, song_id)
+        )
+        """
+    )
     # 自分で立てたピン。曲は、曲一覧から選んだもの（song_id あり）か、自分で入力したもの（song_id は空）
     conn.execute(
         """
@@ -148,3 +159,46 @@ def delete_pin(username, pin_id, path=None):
         cursor = conn.execute("DELETE FROM pins WHERE id = ? AND username = ?", (pin_id, username))
         conn.commit()
         return cursor.rowcount > 0
+
+
+def set_like(username, song_id, value, path=None):
+    """曲への評価を保存する。value は 1（好き）・-1（合わない）・0（取り消し）。"""
+    with closing(_connect(path)) as conn:
+        if value == 0:
+            conn.execute("DELETE FROM likes WHERE username = ? AND song_id = ?", (username, song_id))
+        else:
+            conn.execute(
+                "INSERT INTO likes (username, song_id, value) VALUES (?, ?, ?) "
+                "ON CONFLICT(username, song_id) DO UPDATE SET value = excluded.value",
+                (username, song_id, 1 if value > 0 else -1),
+            )
+        conn.commit()
+
+
+def get_likes(username, path=None):
+    """その人の評価 {song_id: 1 or -1}。"""
+    with closing(_connect(path)) as conn:
+        rows = conn.execute("SELECT song_id, value FROM likes WHERE username = ?", (username,)).fetchall()
+    return {song_id: value for song_id, value in rows}
+
+
+def ranking(limit=10, path=None):
+    """みんなのランキング。「好き」と言った人 + ピンに付けた人（同じ人は1曲1回まで）の数が多い順。
+
+    返すのは [{"song_id", "likes", "pins", "score"}]。同点は song_id 順。
+    """
+    with closing(_connect(path)) as conn:
+        like_rows = conn.execute("SELECT song_id, COUNT(*) FROM likes WHERE value = 1 GROUP BY song_id").fetchall()
+        pin_rows = conn.execute(
+            "SELECT song_id, COUNT(DISTINCT username) FROM pins WHERE song_id != '' GROUP BY song_id"
+        ).fetchall()
+    counts = {}
+    for song_id, n in like_rows:
+        counts.setdefault(song_id, {"likes": 0, "pins": 0})["likes"] = n
+    for song_id, n in pin_rows:
+        counts.setdefault(song_id, {"likes": 0, "pins": 0})["pins"] = n
+    items = [
+        {"song_id": song_id, **c, "score": c["likes"] + c["pins"]} for song_id, c in counts.items()
+    ]
+    items.sort(key=lambda item: (-item["score"], item["song_id"]))
+    return items[:limit]

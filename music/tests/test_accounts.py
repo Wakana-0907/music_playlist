@@ -63,3 +63,25 @@ def test_pins_are_saved_per_user_and_can_be_deleted(tmp_path):
     assert accounts.delete_pin("kai", first, db) is False                         # 他の人のピンは消せない
     assert accounts.delete_pin("wakana", first, db) is True
     assert [pin["name"] for pin in accounts.list_pins("wakana", db)] == ["マイピン"]
+
+
+def test_likes_are_saved_and_ranked_across_users(tmp_path):
+    db = tmp_path / "test.db"
+    for name in ("a", "b", "c"):
+        accounts.create_user(name, "pw", db)
+    accounts.set_like("a", "s001", 1, db)
+    accounts.set_like("b", "s001", 1, db)
+    accounts.set_like("c", "s001", -1, db)          # 「合わない」は数えない
+    accounts.set_like("a", "s002", 1, db)
+    accounts.set_like("a", "s002", 0, db)           # 取り消し
+    accounts.add_pin("c", "ピン", 35.0, 139.0, song_id="s003", title="t", artist="x", path=db)
+    accounts.add_pin("c", "ピン2", 35.1, 139.1, song_id="s003", title="t", artist="x", path=db)   # 同じ人の同じ曲は1回
+    accounts.add_pin("c", "自分の曲", 35.2, 139.2, title="自作", artist="me", path=db)            # 一覧にない曲は数えない
+
+    assert accounts.get_likes("a", db) == {"s001": 1}
+    assert accounts.get_likes("c", db) == {"s001": -1}
+    assert accounts.ranking(10, db) == [
+        {"song_id": "s001", "likes": 2, "pins": 0, "score": 2},
+        {"song_id": "s003", "likes": 0, "pins": 1, "score": 1},
+    ]
+    assert len(accounts.ranking(1, db)) == 1
