@@ -75,7 +75,7 @@ for song in result["songs"]:   # 最大5曲
 
 ### 曲・ゆかりの地を増やすとき
 
-- `data/songs.csv` に1行足す。`seasons`・`times`・`scenes`・`places`・`weathers` は分かる分だけでよい（空欄可）。今は Apple Music で実在を確認した52曲
+- `data/songs.csv` に1行足す。`seasons`・`times`・`scenes`・`places`・`weathers` は分かる分だけでよい（空欄可）。今は112曲（s001〜s052は Apple Music で実在を確認済み。s053〜s112は洋楽・K-POP・ジャズ・クラシック・ヒップホップ・EDM の追加分で、`python -m music.fill_links` でリンクが見つかるか確認する）。`genres` には、ログインの登録画面で選べるジャンル名（J-POP・ロック・洋楽ポップス など）を `|` 区切りで書く。ログインした人の好きなジャンルに当てはまる曲は、`rules.json` の `genre` の分だけ加点される
 - 新しいゆかりの地は `data/landmarks.csv` に名前・緯度・経度・範囲（km）を足す
 - 足したら `python -m music.fill_links` で Apple Music のリンクを埋め、`pytest music` を実行する。書き間違い（landmarks.csv に無い地名、決まっていない時間帯・ムードなど）はテストで見つかる
 
@@ -104,7 +104,7 @@ for song in result["songs"]:   # 最大5曲
 | `recommender.py` | 状況から曲に点数を付けて選び、理由を付ける | soundspot から（ゆかりの地・季節・時間帯・場面を追加） |
 | `weather.py` | 天気（Open-Meteo） | soundspot から（API 接続を実装） |
 | `context.py`、`places.py` | 時間帯（旧方式）・場所の種類の一覧 | soundspot から |
-| `data/songs.csv` | 曲の一覧（実在の52曲） | soundspot から（列を追加） |
+| `data/songs.csv` | 曲の一覧（112曲） | soundspot から（列を追加） |
 | `data/rules.json` | 状況ごとのムードの点数 | soundspot から |
 | `data/song_links.csv` | 各アプリの曲ページの URL（空欄でよい） | 新規 |
 

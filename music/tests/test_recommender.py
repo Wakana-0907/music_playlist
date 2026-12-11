@@ -82,3 +82,44 @@ def test_real_data_files_can_be_loaded():
         assert song["id"] != ""
     result = recommender.recommend({"place_type": "公園・自然", "weather": "晴れ", "time_of_day": "夕方"}, {}, rules, songs)
     assert len(result["songs"]) <= recommender.MAX_SONGS
+
+
+# ---- 好きなジャンル（ログインで選んだジャンル）----
+
+GENRE_SONGS = [
+    {"id": "g1", "title": "曲1", "artist": "A1", "youtube_id": "", "moods": ["穏やか"], "genres": ["J-POP"]},
+    {"id": "g2", "title": "曲2", "artist": "A2", "youtube_id": "", "moods": ["穏やか"], "genres": ["ロック", "J-POP"]},
+    {"id": "g3", "title": "曲3", "artist": "A3", "youtube_id": "", "moods": ["穏やか"], "genres": []},
+]
+
+
+def test_liked_genre_raises_matching_songs():
+    """好きなジャンルが ロック のとき、同じ点数の曲のうちロックの曲が1位になり、理由と内訳に出る"""
+    result = recommender.recommend(PARK_SUNNY_NOON, {}, TEST_RULES, GENRE_SONGS, landmarks={}, genres=["ロック"])
+    top = result["songs"][0]
+    assert top["id"] == "g2"
+    assert "好きなロックの曲" in top["reason"]
+    assert ("好きなジャンル（ロック）", 3) in top["points"]
+
+
+def test_genre_is_ignored_when_not_given():
+    """ジャンルを渡さなければ、点数はジャンルなしのときと同じ"""
+    without = recommender.recommend(PARK_SUNNY_NOON, {}, TEST_RULES, GENRE_SONGS, landmarks={})
+    assert all("ジャンル" not in name for song in without["songs"] for name, _ in song["points"])
+
+
+def test_genre_gives_same_bonus_even_if_two_genres_match():
+    """曲のジャンルが2つ当てはまっても、加点は1回分（3点）だけ"""
+    result = recommender.recommend(PARK_SUNNY_NOON, {}, TEST_RULES, GENRE_SONGS, landmarks={}, genres=["J-POP", "ロック"])
+    top = [s for s in result["songs"] if s["id"] == "g2"][0]
+    genre_points = [value for name, value in top["points"] if name.startswith("好きなジャンル")]
+    assert genre_points == [3]
+
+
+def test_real_songs_all_have_known_genres():
+    """songs.csv の genres には、登録画面で選べるジャンルの名前だけが書かれている（書き間違いの検出用）"""
+    from music import accounts
+
+    for song in recommender.load_songs():
+        assert song["genres"], song["title"] + " にジャンルがありません"
+        assert set(song["genres"]) <= set(accounts.GENRES), song["title"]

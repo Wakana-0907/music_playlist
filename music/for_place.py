@@ -111,7 +111,7 @@ def build_situation(place, now=None, get_weather=None, rules=None):
     }
 
 
-def recommend_for_place(place, feedback_scores=None, now=None, get_weather=None, song_links=None, count=None):
+def recommend_for_place(place, feedback_scores=None, now=None, get_weather=None, song_links=None, count=None, genres=None):
     """
     何をする関数か：地図で押した場所に合う曲を選ぶ。画面から呼ぶ入口。
     引数：
@@ -121,6 +121,7 @@ def recommend_for_place(place, feedback_scores=None, now=None, get_weather=None,
         get_weather … 天気を調べる関数。検証のときに天気を固定する（例：lambda lat, lon: "雨"）
         count       … 返す曲の数（省略すると5曲。検証のときに増やせる）
         song_links  … テスト用。普段は省略する
+        genres      … 好きなジャンルのリスト（例：["J-POP", "ロック"]）。省略するとジャンルは見ない
     戻り値：
         {
           "place":   {"name", "lat", "lon"},
@@ -135,7 +136,7 @@ def recommend_for_place(place, feedback_scores=None, now=None, get_weather=None,
     checked = read_place(place)
     rules = recommender.load_rules()
     situation = build_situation(checked, now=now, get_weather=get_weather, rules=rules)
-    result = recommender.recommend(situation, feedback_scores or {}, rules=rules, count=count or recommender.MAX_SONGS)
+    result = recommender.recommend(situation, feedback_scores or {}, rules=rules, count=count or recommender.MAX_SONGS, genres=genres)
 
     if song_links is None:
         song_links = load_song_links()

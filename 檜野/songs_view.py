@@ -25,24 +25,21 @@ _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.append(_ROOT)
 
-from music import recommender  # noqa: E402
+from music import accounts, recommender  # noqa: E402
 from music.links import build_links, build_players, load_song_links  # noqa: E402
 from music.for_place import JAPAN, PlaceError, recommend_for_place  # noqa: E402
 
 
 # 検証用の選択肢
-WEATHER_CHOICES = ["自動", "晴れ", "曇り", "雨", "雪", "不明"]
-DATE_PRESETS = {
-    "春 4/5": (4, 5), "梅雨 6/20": (6, 20), "夏 8/15": (8, 15),
-    "秋 10/10": (10, 10), "クリスマス 12/24": (12, 24), "冬 1/15": (1, 15),
-}
 TIME_PRESETS = {"朝 7:00": time(7, 0), "昼 13:00": time(13, 0), "夕方 17:00": time(17, 0), "夜 21:00": time(21, 0)}
 MATRIX_WEATHERS = ["晴れ", "曇り", "雨", "雪"]
 
 
 @st.cache_data(ttl=600, show_spinner=False)
 def _recommend(
-    name: str, lat: float, lon: float, kind: str, subclass: str, layer: str, at: str, weather: str, count: int
+    name: str, lat: float, lon: float, kind: str, subclass: str, layer: str, at: str, weather: str, count: int,
+    feedback: tuple = (),
+    genres: tuple = (),
 ) -> dict:
     """同じ場所を何度も押したときに計算し直さないよう、10分間だけ結果を覚えておく。"""
     place = {"name": name, "lat": lat, "lon": lon, "kind": kind, "subclass": subclass, "layer": layer}
@@ -50,56 +47,47 @@ def _recommend(
     if weather != "自動":
         fixed = None if weather == "不明" else weather
         get_weather = lambda _lat, _lon: fixed  # noqa: E731
-    return recommend_for_place(place, now=_parse_at(at), get_weather=get_weather, count=count)
+    return recommend_for_place(place, feedback_scores=dict(feedback), now=_parse_at(at), get_weather=get_weather, count=count, genres=list(genres))
 
 
-def _apply_date_preset() -> None:
-    picked = st.session_state.get("check_date_preset")
-    if picked in DATE_PRESETS:
-        month, day = DATE_PRESETS[picked]
-        st.session_state.check_date = date(datetime.now(JAPAN).year, month, day)
-        st.session_state.check_use = True
+# 地図の下の選択欄で選べるもの。選ばなければ「いま」（今の日本時間・今の天気）
+SEASON_PICKS = {"春": (4, 5), "夏": (8, 15), "秋": (10, 10), "冬": (1, 15), "クリスマス": (12, 24)}
+SLOT_PICKS = {"朝": time(7, 0), "昼": time(13, 0), "夕方": time(17, 0), "夜": time(21, 0)}
+WEATHER_PICKS = ["自動", "晴れ", "曇り", "雨", "雪"]
 
 
-def _apply_time_preset() -> None:
-    picked = st.session_state.get("check_time_preset")
-    if picked in TIME_PRESETS:
-        st.session_state.check_time = TIME_PRESETS[picked]
-        st.session_state.check_use = True
+def show_conditions() -> None:
+    """地図の下に出す、曲の条件（天気・季節・時間帯）の選択欄。選んだ条件で、ピンの曲が変わる。"""
+    _styles()
+    st.session_state.setdefault("check_weather", "自動")
+    st.session_state.setdefault("check_detail", False)
+    with st.container(key="conditions"):
+        st.markdown("<p class='conditions-title'>曲の条件</p>", unsafe_allow_html=True)
+        st.segmented_control("天気", WEATHER_PICKS, key="check_weather")
+        st.pills("季節", list(SEASON_PICKS), key="check_season")
+        st.pills("時間帯", list(SLOT_PICKS), key="check_slot")
+        st.caption("選ばなければ、いまの日時と天気で選びます。場所は地図で押してください。")
+        st.toggle("点数の内訳と上位10曲を表示", key="check_detail")
 
 
 def _check_settings() -> tuple[str, str, bool]:
     """
-    検証用の設定欄を出し、(日時の文字列, 天気, 内訳を出すか) を返す。
-    日時の文字列は "2026-08-15T17:00" の形。指定しないときは空文字（＝今の日本時間）。
+    選んだ条件から、(日時の文字列, 天気, 内訳を出すか) を返す。
+    日時の文字列は "2026-08-15T17:00" の形。季節も時間帯も選んでいないときは空文字（＝今の日本時間）。
     """
     from_url = _parse_at(str(st.query_params.get("at") or ""))
-    start = from_url or datetime.now(JAPAN)
-    st.session_state.setdefault("check_use", from_url is not None)
-    st.session_state.setdefault("check_date", start.date())
-    st.session_state.setdefault("check_time", start.time().replace(second=0, microsecond=0))
-    st.session_state.setdefault("check_weather", "自動")
-    st.session_state.setdefault("check_detail", False)
-
-    with st.container(key="check"), st.expander("検証：日時・天気を変えて試す", expanded=bool(st.session_state.check_use)):
-        st.toggle("日時を指定する（オフなら今の日時）", key="check_use")
-        st.pills("季節", list(DATE_PRESETS), key="check_date_preset", on_change=_apply_date_preset)
-        st.pills("時刻", list(TIME_PRESETS), key="check_time_preset", on_change=_apply_time_preset)
-        left, right = st.columns(2)
-        with left:
-            st.date_input("日付", key="check_date", disabled=not st.session_state.check_use)
-        with right:
-            st.time_input("時刻", key="check_time", step=900, disabled=not st.session_state.check_use)
-        st.segmented_control(
-            "天気（自動＝今の日時なら実際の天気、指定した日時なら不明）", WEATHER_CHOICES, key="check_weather"
-        )
-        st.toggle("点数の内訳と上位10曲を表示", key="check_detail")
-
+    season = st.session_state.get("check_season")
+    slot = st.session_state.get("check_slot")
     at = ""
-    if st.session_state.check_use:
-        at = datetime.combine(st.session_state.check_date, st.session_state.check_time).strftime("%Y-%m-%dT%H:%M")
-    weather = st.session_state.check_weather or "自動"
-    return at, weather, bool(st.session_state.check_detail)
+    if season or slot:
+        base = from_url or datetime.now(JAPAN)
+        day = date(base.year, *SEASON_PICKS[season]) if season else base.date()
+        clock = SLOT_PICKS[slot] if slot else base.time().replace(second=0, microsecond=0)
+        at = datetime.combine(day, clock).strftime("%Y-%m-%dT%H:%M")
+    elif from_url:
+        at = from_url.strftime("%Y-%m-%dT%H:%M")
+    weather = st.session_state.get("check_weather") or "自動"
+    return at, weather, bool(st.session_state.get("check_detail"))
 
 
 def _parse_at(text: str) -> datetime | None:
@@ -126,6 +114,8 @@ def show_songs(place: dict) -> None:
             at,
             weather_choice,
             10 if detail else 5,
+            tuple(sorted(_feedback().items())),
+            _genres(),
         )
     except (PlaceError, KeyError, TypeError, ValueError):
         st.caption("この場所では曲を選べませんでした。")
@@ -136,7 +126,7 @@ def show_songs(place: dict) -> None:
     weather = context.get("weather") or "天気不明"
     sun = f"（日の入り {context['sunset']}）" if context.get("sunset") else ""
     when = (
-        f"<p class='songs-when'>指定した日時：{html.escape(at.replace('T', ' '))}</p>" if at
+        "<p class='songs-when'>選んだ条件で選んでいます</p>" if at
         else "<p class='songs-when now'>今の日時で選んでいます</p>"
     )
     st.markdown(
@@ -147,6 +137,8 @@ def show_songs(place: dict) -> None:
         f"<div class='moods'>{moods}</div>",
         unsafe_allow_html=True,
     )
+    if _genres():
+        st.caption("好きなジャンル（" + "・".join(_genres()) + "）を優先して選んでいます")
 
     if not result["songs"]:
         st.caption("合う曲が見つかりませんでした。")
@@ -156,7 +148,7 @@ def show_songs(place: dict) -> None:
     # 曲の一覧を songs という名前の入れ物に入れ、_styles() で高さを指定し直す
     with st.container(key="songs"):
         for rank, song in enumerate(result["songs"], start=1):
-            _show_song(song, rank if detail else None)
+            _show_song(song, rank if detail else None, rate=True)
 
 def show_song_catalog() -> None:
     """登録されている曲を検索し、各音楽サービスへのリンクを表示する。"""
@@ -165,6 +157,8 @@ def show_song_catalog() -> None:
     query = st.text_input("曲名・アーティストで検索", key="song_catalog_query").strip().casefold()
     song_links = load_song_links()
     songs = recommender.load_songs()
+    if not query:
+        show_ranking(songs)
     if query:
         songs = [
             song for song in songs
@@ -197,6 +191,24 @@ def show_song_catalog() -> None:
         )
 
 
+def show_ranking(songs: list[dict]) -> None:
+    """みんなの「好き」とピンに付けられた回数が多い曲を、上位10曲まで出す。"""
+    by_id = {song["id"]: song for song in songs}
+    rows = [item for item in accounts.ranking(10) if item["song_id"] in by_id]
+    st.markdown("<p class='section-title'>みんなのランキング</p>", unsafe_allow_html=True)
+    if not rows:
+        st.caption("まだランキングはありません。曲の 👍 好き や、ピンに付けた曲が集まるとここに出ます。")
+        return
+    table = []
+    for number, item in enumerate(rows, start=1):
+        song = by_id[item["song_id"]]
+        detail = " · ".join(
+            part for part in (f"👍 {item['likes']}" if item["likes"] else "", f"📍 {item['pins']}" if item["pins"] else "") if part
+        )
+        table.append({"順位": number, "曲": f"{song['title']} — {song['artist']}", "みんなの反応": detail})
+    st.table(table)
+
+
 def show_weather_time_recommendations(place: dict) -> None:
     """場所・日付・天気を選んで、時間帯ごとのおすすめを比較する。"""
     from_url = _parse_at(str(st.query_params.get("at") or ""))
@@ -226,6 +238,8 @@ def show_weather_time_recommendations(place: dict) -> None:
                 at,
                 weather,
                 3,
+                (),
+                _genres(),
             )
         except (PlaceError, KeyError, TypeError, ValueError):
             st.caption("この場所ではおすすめを表示できませんでした。")
@@ -251,7 +265,56 @@ def _points_text(song: dict) -> str:
     return (" ／ ".join(parts) or "加点なし") + f" ＝ {score}点"
 
 
-def _show_song(song: dict, rank: int | None = None, *, include_player: bool = True) -> None:
+def _genres() -> tuple:
+    """ログインで選んだ好きなジャンル。曲を選ぶときに加点する。"""
+    return tuple(st.session_state.get("profile_genres") or ())
+
+
+def _feedback() -> dict[str, int]:
+    """曲ごとの評価（1＝好き、-1＝合わない）。ログインができるまでは、この画面を開いている間だけ覚える。"""
+    if "song_feedback" not in st.session_state:
+        user = st.session_state.get("user") or ""
+        st.session_state["song_feedback"] = accounts.get_likes(user) if user else {}   # ログイン中の人の評価を読み込む
+    return st.session_state["song_feedback"]
+
+
+def _rate_buttons(song_id: str) -> None:
+    current = _feedback().get(song_id, 0)
+    with st.container(key=f"rate_{song_id}"):
+        like, dislike = st.columns(2, gap="small")
+        for column, value, label in ((like, 1, "👍 好き"), (dislike, -1, "👎 合わない")):
+            with column:
+                shown = f"✓ {label}" if current == value else label
+                if st.button(shown, key=f"rate_{value}_{song_id}", width="stretch"):
+                    if current == value:
+                        _feedback().pop(song_id, None)
+                    else:
+                        _feedback()[song_id] = value
+                    user = st.session_state.get("user")
+                    if user:
+                        accounts.set_like(user, song_id, _feedback().get(song_id, 0))   # みんなのランキング用に保存
+                    st.rerun()
+
+
+def catalog_options() -> dict[str, dict]:
+    """曲一覧から選ぶときの選択肢。「曲名 — アーティスト」→ 曲。"""
+    return {f"{song['title']} — {song['artist']}": song for song in recommender.load_songs()}
+
+
+def show_pin_song(song_id: str, title: str, artist: str) -> None:
+    """自分のピンに付けた曲を、曲のカード（リンク・プレイヤー付き）で出す。一覧にない曲は、検索リンクだけ出す。"""
+    _styles()
+    links = load_song_links()
+    base = next((song for song in recommender.load_songs() if song_id and song["id"] == song_id), None)
+    song = dict(base) if base else {"id": "", "title": title, "artist": artist, "youtube_id": ""}
+    song["reason"] = "あなたが選んだ曲です" if base else "あなたが入力した曲です"
+    song["links"] = build_links(song, links)
+    song["players"] = build_players(song, links)
+    with st.container(key="songs_pin"):
+        _show_song(song)
+
+
+def _show_song(song: dict, rank: int | None = None, *, include_player: bool = True, rate: bool = False) -> None:
     links = ""
     for link in song["links"]:
         label = link["label"] if link["direct"] else link["label"] + " で探す"
@@ -270,6 +333,8 @@ def _show_song(song: dict, rank: int | None = None, *, include_player: bool = Tr
         "</div>",
         unsafe_allow_html=True,
     )
+    if rate:
+        _rate_buttons(str(song["id"]))
     if not rank and include_player:
         _show_player(song["players"])
 
@@ -296,8 +361,16 @@ def _styles() -> None:
         """
         <style>
         .stMarkdown .songs-title { margin-top: 1.4rem; }
-        .st-key-check [data-testid="stWidgetLabel"] p { color: #16324a !important; font-weight: 700; opacity: 1; }
-        .st-key-check [data-testid="stWidgetLabel"] { opacity: 1 !important; }
+        .st-key-conditions, .st-key-newpin {
+            margin: 0.6rem 0 0.2rem; padding: 0.8rem 1rem 0.5rem; background: #ffffff;
+            border-radius: 18px; box-shadow: 0 8px 24px rgba(22, 50, 74, 0.08);
+        }
+        .st-key-conditions button[aria-checked="true"] {
+            color: #1b7fbf !important; border-color: #1b7fbf !important; background: #e3f1fb !important;
+        }
+        .stMarkdown .conditions-title { margin: 0 0 0.3rem; color: #16324a; font-size: 1.05rem; font-weight: 700; }
+        .st-key-conditions [data-testid="stWidgetLabel"] p, .st-key-newpin [data-testid="stWidgetLabel"] p { color: #16324a !important; font-weight: 700; opacity: 1; }
+        .st-key-conditions [data-testid="stWidgetLabel"], .st-key-newpin [data-testid="stWidgetLabel"] { opacity: 1 !important; }
         .stMarkdown .songs-when { margin: -0.4rem 0 0.2rem; color: #c0392b; font-size: 0.8rem; font-weight: 700; }
         .stMarkdown .songs-when.now { color: #5c6b7a; }
         .stMarkdown .songs-context { margin: 0 0 0.4rem; color: #5c6b7a; font-size: 0.85rem; font-weight: 700; }
@@ -336,8 +409,12 @@ def _styles() -> None:
             border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-decoration: none;
         }
         .stMarkdown .app-link.search { background: #ffffff; color: #1b7fbf !important; }
-        .st-key-songs [class*="st-key-player_youtube"] iframe { height: 200px !important; min-height: 0; border-radius: 12px; }
-        .st-key-songs [class*="st-key-player_spotify"] iframe { height: 80px !important; min-height: 0; border-radius: 12px; }
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-rate_"]) { flex-wrap: nowrap !important; gap: 0.4rem !important; }
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-rate_"]) [data-testid="stColumn"] { min-width: 0 !important; }
+        .st-key-songs [class*="st-key-rate_"] { margin-top: 0.4rem; }
+        .st-key-songs [class*="st-key-rate_"] button { min-height: 2.4rem; font-size: 0.85rem; white-space: nowrap; }
+        .st-key-songs [class*="st-key-player_youtube"] iframe, .st-key-songs_pin [class*="st-key-player_youtube"] iframe { height: 200px !important; min-height: 0; border-radius: 12px; }
+        .st-key-songs [class*="st-key-player_spotify"] iframe, .st-key-songs_pin [class*="st-key-player_spotify"] iframe { height: 80px !important; min-height: 0; border-radius: 12px; }
         </style>
         """,
         unsafe_allow_html=True,
