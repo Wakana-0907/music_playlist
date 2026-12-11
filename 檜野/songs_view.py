@@ -25,6 +25,8 @@ _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.append(_ROOT)
 
+from music import recommender  # noqa: E402
+from music.links import build_links, build_players, load_song_links  # noqa: E402
 from music.for_place import JAPAN, PlaceError, recommend_for_place  # noqa: E402
 
 
@@ -35,6 +37,7 @@ DATE_PRESETS = {
     "秋 10/10": (10, 10), "クリスマス 12/24": (12, 24), "冬 1/15": (1, 15),
 }
 TIME_PRESETS = {"朝 7:00": time(7, 0), "昼 13:00": time(13, 0), "夕方 17:00": time(17, 0), "夜 21:00": time(21, 0)}
+MATRIX_WEATHERS = ["晴れ", "曇り", "雨", "雪"]
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -155,6 +158,88 @@ def show_songs(place: dict) -> None:
         for rank, song in enumerate(result["songs"], start=1):
             _show_song(song, rank if detail else None)
 
+def show_song_catalog() -> None:
+    """登録されている曲を検索し、各音楽サービスへのリンクを表示する。"""
+    _styles()
+    st.markdown("<p class='section-title'>曲</p>", unsafe_allow_html=True)
+    query = st.text_input("曲名・アーティストで検索", key="song_catalog_query").strip().casefold()
+    song_links = load_song_links()
+    songs = recommender.load_songs()
+    if query:
+        songs = [
+            song for song in songs
+            if query in song["title"].casefold() or query in song["artist"].casefold()
+        ]
+    if not songs:
+        st.caption("該当する曲がありません。")
+        return
+
+    st.caption(f"{len(songs)}曲")
+    for song in songs:
+        tags = [
+            f"{label}: {'・'.join(song[key])}"
+            for key, label in (
+                ("moods", "ムード"),
+                ("seasons", "季節"),
+                ("scenes", "場面"),
+                ("places", "ゆかりの地"),
+            )
+            if song[key]
+        ]
+        _show_song(
+            {
+                **song,
+                "reason": " / ".join(tags) if tags else "登録曲",
+                "links": build_links(song, song_links),
+                "players": build_players(song, song_links),
+            },
+            include_player=False,
+        )
+
+
+def show_weather_time_recommendations(place: dict) -> None:
+    """場所・日付・天気を選んで、時間帯ごとのおすすめを比較する。"""
+    from_url = _parse_at(str(st.query_params.get("at") or ""))
+    st.session_state.setdefault("recommendation_date", from_url.date() if from_url else datetime.now(JAPAN).date())
+    st.session_state.setdefault("recommendation_weather", MATRIX_WEATHERS[0])
+
+    date_column, weather_column = st.columns([1, 2])
+    with date_column:
+        selected_date = st.date_input("日付", key="recommendation_date")
+    with weather_column:
+        weather = st.segmented_control("天気", MATRIX_WEATHERS, key="recommendation_weather")
+
+    weather = weather or MATRIX_WEATHERS[0]
+    st.caption(f"{selected_date:%Y年%m月%d日} ・ {weather}の日")
+
+    rows = []
+    for label, preset_time in TIME_PRESETS.items():
+        at = datetime.combine(selected_date, preset_time).strftime("%Y-%m-%dT%H:%M")
+        try:
+            result = _recommend(
+                str(place.get("name") or ""),
+                float(place["lat"]),
+                float(place["lon"]),
+                str(place.get("map_kind") or ""),
+                str(place.get("map_subclass") or ""),
+                str(place.get("map_layer") or ""),
+                at,
+                weather,
+                3,
+            )
+        except (PlaceError, KeyError, TypeError, ValueError):
+            st.caption("この場所ではおすすめを表示できませんでした。")
+            return
+
+        recommendations = "\n".join(
+            f"{index}. {song['title']} — {song['artist']}"
+            for index, song in enumerate(result["songs"], start=1)
+        ) or "該当する曲がありません"
+        rows.append({"時間帯": label, "おすすめ曲": recommendations})
+
+    with st.container(key="recommendation-table"):
+        st.table(rows)
+
 
 def _points_text(song: dict) -> str:
     """点数の内訳を「ゆかりの地（湘南） +5 ／ 8月 +3 … ＝ 13点」の形にする。"""
@@ -166,7 +251,7 @@ def _points_text(song: dict) -> str:
     return (" ／ ".join(parts) or "加点なし") + f" ＝ {score}点"
 
 
-def _show_song(song: dict, rank: int | None = None) -> None:
+def _show_song(song: dict, rank: int | None = None, *, include_player: bool = True) -> None:
     links = ""
     for link in song["links"]:
         label = link["label"] if link["direct"] else link["label"] + " で探す"
@@ -185,7 +270,7 @@ def _show_song(song: dict, rank: int | None = None) -> None:
         "</div>",
         unsafe_allow_html=True,
     )
-    if not rank:
+    if not rank and include_player:
         _show_player(song["players"])
 
 
@@ -233,6 +318,18 @@ def _styles() -> None:
         .stMarkdown .song-artist { margin: 0.1rem 0 0; color: #5c6b7a; font-size: 0.85rem; }
         .stMarkdown .song-reason { margin: 0.4rem 0 0; color: #1c2833; font-size: 0.85rem; }
         .stMarkdown .app-links { margin-top: 0.6rem; }
+        .st-key-recommendation-table table {
+            width: 100% !important;
+            table-layout: fixed !important;
+        }
+        .st-key-recommendation-table th:first-child,
+        .st-key-recommendation-table td:first-child { width: 24%; }
+        .st-key-recommendation-table th:last-child,
+        .st-key-recommendation-table td:last-child {
+            width: 76%;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
         .stMarkdown .app-link {
             display: inline-block; margin: 0 0.4rem 0.3rem 0; padding: 0.25rem 0.75rem;
             border: 1px solid #1b7fbf; background: #1b7fbf; color: #ffffff !important;

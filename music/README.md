@@ -71,6 +71,8 @@ for song in result["songs"]:   # 最大5曲
 - URL の後ろに `?at=2026-08-15T17:00` を付けて開くと、最初からその日時が入った状態になる
 - プログラムから試すときは `recommend_for_place(place, now=datetime(2026, 8, 15, 17, 0), get_weather=lambda lat, lon: "雨", count=10)`
 
+天気と時間帯の結果を比べるときは、画面下の**おすすめ**を開きます。日付と天気を選ぶと、朝・昼・夕方・夜それぞれの上位3曲が一覧で表示されます。場所は地図で選んだ場所が使われ、`?at=` の日時があればその日付が初期値になります。
+
 ### 曲・ゆかりの地を増やすとき
 
 - `data/songs.csv` に1行足す。`seasons`・`times`・`scenes`・`places`・`weathers` は分かる分だけでよい（空欄可）。今は Apple Music で実在を確認した52曲
