@@ -31,6 +31,24 @@
       z-index: 5; max-width: 90%; padding: 6px 10px; border-radius: 999px;
       background: rgba(22, 50, 74, 0.92); color: #fff; font-size: 12px; font-weight: 700;
     }
+    .lm { cursor: pointer; }
+    .lm .dot {
+      min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box;
+      border-radius: 99px; background: #16324a; color: #fff; border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(22, 50, 74, 0.35);
+      font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+    }
+    .lm .name {
+      display: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+      margin-top: 3px; padding: 1px 7px; border-radius: 999px;
+      background: #fff; color: #16324a; font-size: 11px; font-weight: 700;
+      white-space: nowrap; box-shadow: 0 1px 4px rgba(22, 50, 74, 0.25);
+    }
+    body.zoomed .lm .name { display: block; }
+    .fit-btn.maplibregl-ctrl-group button {
+      width: auto; padding: 0 10px; height: 29px;
+      font-size: 12px; font-weight: 700; color: #16324a; background: #fff; border: 0; cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -55,6 +73,7 @@
     let extras = [];
     let latest = null;
     let clickSerial = 0;
+    let landmarkMarkers = [];
 
     function send(type, extra) {
       window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, extra || {}), "*");
@@ -185,6 +204,87 @@
       }
     }
 
+    function syncZoom() {
+      if (!map) return;
+      document.body.classList.toggle("zoomed", map.getZoom() >= 10);
+    }
+
+    function pickLandmark(place) {
+      clickSerial += 1;
+      const name = String(place.name || "");
+      drawPin({ name: name, lon: Number(place.lon), lat: Number(place.lat) });
+      send("streamlit:setComponentValue", {
+        dataType: "json",
+        value: {
+          id: clickSerial,
+          name: name,
+          lat: Number(place.lat),
+          lon: Number(place.lon),
+          kind: "landmark",
+          subclass: "",
+          layer: "landmark",
+          count: Number(place.count || 0)
+        }
+      });
+    }
+
+    function drawLandmarks(args) {
+      landmarkMarkers.forEach((marker) => marker.remove());
+      landmarkMarkers = [];
+      (args.landmarks || []).forEach((place) => {
+        if (place.lat == null || place.lon == null) return;
+        const el = document.createElement("div");
+        el.className = "lm";
+        const dot = document.createElement("div");
+        dot.className = "dot";
+        dot.textContent = String(place.count || "");
+        const label = document.createElement("div");
+        label.className = "name";
+        label.textContent = String(place.name || "");
+        el.appendChild(dot);
+        el.appendChild(label);
+        el.title = String(place.name || "");
+        el.addEventListener("click", (event) => {
+          event.stopPropagation();
+          pickLandmark(place);
+        });
+        landmarkMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([Number(place.lon), Number(place.lat)]).addTo(map));
+      });
+    }
+
+    function fitLandmarks() {
+      const list = (latest && latest.landmarks) || [];
+      if (!list.length) return;
+      const bounds = new maplibregl.LngLatBounds();
+      list.forEach((place) => bounds.extend([Number(place.lon), Number(place.lat)]));
+      map.fitBounds(bounds, { padding: 60, maxZoom: 9, duration: 600 });
+    }
+
+    function fitControl() {
+      return {
+        onAdd() {
+          const wrap = document.createElement("div");
+          wrap.className = "maplibregl-ctrl maplibregl-ctrl-group fit-btn";
+          const button = document.createElement("button");
+          button.type = "button";
+          button.title = "ゆかりの地をぜんぶ見る";
+          button.setAttribute("aria-label", "ゆかりの地をぜんぶ見る");
+          button.textContent = "全体";
+          button.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            fitLandmarks();
+          });
+          wrap.appendChild(button);
+          return wrap;
+        },
+        onRemove(controlMap) {
+          const node = controlMap.getContainer().querySelector(".fit-btn");
+          if (node) node.remove();
+        }
+      };
+    }
+
     function hereNote(text) {
       let note = document.getElementById("here-note");
       if (!note) {
@@ -255,6 +355,8 @@
       }
       drawPin(args.pin);
       drawExtras(args);
+      drawLandmarks(args);
+      syncZoom();
     }
 
     function createMap(args) {
@@ -270,6 +372,8 @@
       window.__musizMap = map;
       window.__musizPick = pickLabel;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+      map.addControl(fitControl(), "top-left");
+      map.on("zoom", syncZoom);
       map.addControl(hereControl(), "bottom-right");
       map.on("load", () => {
         useJapaneseLabels();

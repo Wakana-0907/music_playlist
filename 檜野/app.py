@@ -108,6 +108,12 @@ def _place_from_label(payload: dict[str, Any] | None) -> dict[str, Any] | None:
     place["map_kind"] = str(payload.get("kind") or "")
     place["map_subclass"] = str(payload.get("subclass") or "")
     place["map_layer"] = str(payload.get("layer") or "")
+    if place["map_kind"] == "landmark":
+        try:
+            count = int(payload.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        place["detail"] = f"ゆかりの地 · {count}曲" if count else "ゆかりの地"
     return place
 
 
@@ -231,6 +237,20 @@ def _styles() -> None:
     )
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def _landmark_pins() -> list[dict[str, Any]]:
+    """曲のゆかりの地を、地図のピンにする。場所は music/data/landmarks.csv、曲数は songs.csv の places 列から数える。"""
+    try:
+        from music.landmarks import load_landmarks
+        from music.pins import build_pins
+        from music.recommender import load_songs
+
+        return build_pins(load_songs(), load_landmarks())
+    except (OSError, ValueError, KeyError):
+        # データが読めなくても、地図そのものは使えるようにする
+        return []
+
+
 def _places() -> list:
     places = st.session_state.get("map_history")
     return list(places) if isinstance(places, list) else []
@@ -287,6 +307,7 @@ def _map_page() -> None:
         move=int(st.session_state.get("map_move") or 0),
         pin=pin,
         favorites=stars,
+        landmarks=_landmark_pins(),
         here={"lat": here[0], "lon": here[1]} if here else None,
     )
     if isinstance(picked, dict) and picked.get("id") != st.session_state.get("label_click_id"):
@@ -296,6 +317,14 @@ def _map_page() -> None:
             st.session_state.map_search = place
             st.session_state.map_history = _remember_place(places, place)
             st.rerun()
+    st.markdown(
+        "<div class='map-legend'>"
+        "<span><i class='map-dot' style='background:#16324a'></i>曲のゆかりの地（数字は曲の数）</span>"
+        "<span><i class='map-dot' style='background:#d64545'></i>選んだ場所</span>"
+        "<span><i class='map-dot' style='background:#1b7fbf'></i>お気に入り</span>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
     if here is None and st.session_state.get("loc_denied"):
         st.caption("位置情報をオンにすると、現在地が表示されます。右下のボタンをもう一度押してください。")
     if focus and focus.get("name"):
