@@ -8,7 +8,7 @@ from typing import Any
 import streamlit as st
 
 from map import label_map
-from songs_view import show_songs
+from songs_view import show_song_catalog, show_songs, show_weather_time_recommendations
 
 DEFAULT_CENTER = (35.665, 139.795)
 DEFAULT_ZOOM = 15.0
@@ -186,6 +186,15 @@ def _styles() -> None:
             box-shadow: 0 -8px 24px rgba(22, 50, 74, 0.06);
             padding: 0.15rem 0.85rem calc(0.2rem + env(safe-area-inset-bottom));
         }
+        .st-key-dock [data-testid="stHorizontalBlock"] {
+            flex-wrap: nowrap !important;
+            gap: 0.1rem !important;
+        }
+        .st-key-dock [data-testid="stColumn"] {
+            flex: 1 1 0% !important;
+            width: 0 !important;
+            min-width: 0 !important;
+        }
         .st-key-dock button {
             display: flex !important;
             flex-direction: column !important;
@@ -270,38 +279,87 @@ def _map_page() -> None:
     focus = st.session_state.get("map_search")
     here = _here()
     _take_location_from_url(here)
-    center = st.session_state.get("map_center") or DEFAULT_CENTER
-    zoom = int(st.session_state.get("map_zoom") or DEFAULT_ZOOM)
-    pin = None
-    if focus and focus.get("lat") is not None and focus.get("lon") is not None:
-        pin = {"name": focus.get("name") or "", "lat": float(focus["lat"]), "lon": float(focus["lon"])}
-    stars = [
-        {"name": place.get("name") or "", "lat": float(place["lat"]), "lon": float(place["lon"])}
-        for place in places
-        if place.get("favorite")
-    ]
-    picked = label_map(
-        lat=float(center[0]),
-        lon=float(center[1]),
-        zoom=zoom,
-        move=int(st.session_state.get("map_move") or 0),
-        pin=pin,
-        favorites=stars,
-        here={"lat": here[0], "lon": here[1]} if here else None,
-    )
-    if isinstance(picked, dict) and picked.get("id") != st.session_state.get("label_click_id"):
-        place = _place_from_label(picked)
-        if place is not None:
-            st.session_state.label_click_id = picked.get("id")
-            st.session_state.map_search = place
-            st.session_state.map_history = _remember_place(places, place)
-            st.rerun()
-    if here is None and st.session_state.get("loc_denied"):
-        st.caption("位置情報をオンにすると、現在地が表示されます。右下のボタンをもう一度押してください。")
-    if focus and focus.get("name"):
-        _show_place(focus)
+    selected = _selected_tab()
 
-    _bottom_nav(_selected_tab())
+    if selected == "search":
+        center = st.session_state.get("map_center") or DEFAULT_CENTER
+        zoom = int(st.session_state.get("map_zoom") or DEFAULT_ZOOM)
+        pin = None
+        if focus and focus.get("lat") is not None and focus.get("lon") is not None:
+            pin = {"name": focus.get("name") or "", "lat": float(focus["lat"]), "lon": float(focus["lon"])}
+        stars = [
+            {"name": place.get("name") or "", "lat": float(place["lat"]), "lon": float(place["lon"])}
+            for place in places
+            if place.get("favorite")
+        ]
+        picked = label_map(
+            lat=float(center[0]),
+            lon=float(center[1]),
+            zoom=zoom,
+            move=int(st.session_state.get("map_move") or 0),
+            pin=pin,
+            favorites=stars,
+            here={"lat": here[0], "lon": here[1]} if here else None,
+        )
+        if isinstance(picked, dict) and picked.get("id") != st.session_state.get("label_click_id"):
+            place = _place_from_label(picked)
+            if place is not None:
+                st.session_state.label_click_id = picked.get("id")
+                st.session_state.map_search = place
+                st.session_state.map_history = _remember_place(places, place)
+                st.rerun()
+        if here is None and st.session_state.get("loc_denied"):
+            st.caption("位置情報をオンにすると、現在地が表示されます。右下のボタンをもう一度押してください。")
+        if focus and focus.get("name"):
+            _show_place(focus)
+    elif selected == "history":
+        _history_page(places)
+    elif selected == "song":
+        show_song_catalog()
+    else:
+        st.markdown("<p class='section-title'>天気・時間別のおすすめ</p>", unsafe_allow_html=True)
+        if focus and focus.get("name"):
+            _show_place(focus, include_songs=False)
+            show_weather_time_recommendations(focus)
+        else:
+            st.caption("場所を選ぶと、天気と時間帯に合わせた曲を見比べられます。")
+            if st.button("地図で場所を選ぶ", key="recommend_choose_place"):
+                st.session_state.bottom_tab = "search"
+                st.rerun()
+
+    _bottom_nav(selected)
+
+
+def _history_page(places: list[dict[str, Any]]) -> None:
+    st.markdown("<p class='section-title'>履歴・お気に入り</p>", unsafe_allow_html=True)
+    if not places:
+        st.caption("地図で場所を選ぶと、ここに履歴が表示されます。")
+        return
+
+    for index, place in enumerate(places):
+        columns = st.columns([3, 1])
+        with columns[0]:
+            if st.button(
+                str(place.get("name") or "名前のない場所"),
+                key=f"history_place_{index}",
+                width="stretch",
+            ):
+                st.session_state.map_search = place
+                st.session_state.map_center = (float(place["lat"]), float(place["lon"]))
+                st.session_state.bottom_tab = "recommend"
+                st.rerun()
+        with columns[1]:
+            favorite = bool(place.get("favorite"))
+            if st.button(
+                "★" if favorite else "☆",
+                key=f"history_favorite_{index}",
+                help="お気に入りを解除" if favorite else "お気に入りに追加",
+                width="stretch",
+            ):
+                updated = list(places)
+                updated[index] = {**place, "favorite": not favorite}
+                st.session_state.map_history = updated
+                st.rerun()
 
 
 def _selected_tab() -> str:
@@ -314,7 +372,7 @@ def _selected_tab() -> str:
 def _bottom_nav(selected: str) -> None:
     items = (
         ("search", "検索"),
-        ("history", "履歴・お気に入り"),
+        ("history", "履歴"),
         ("song", "曲"),
         ("recommend", "おすすめ"),
     )
@@ -332,14 +390,14 @@ def _bottom_nav(selected: str) -> None:
                     st.rerun()
 
 
-def _show_place(place) -> None:
+def _show_place(place, *, include_songs: bool = True) -> None:
     if not place:
         return
     detail = str(place.get("detail") or place.get("kind") or "")
     address = str(place.get("address") or "")
     meta = " · ".join(part for part in (detail, address) if part)
-    song = str(place.get("song") or "")
-    artist = str(place.get("artist") or "")
+    song = str(place.get("song") or "") if include_songs else ""
+    artist = str(place.get("artist") or "") if include_songs else ""
     song_line = f"{html.escape(song)} / {html.escape(artist)}" if song and artist else ""
     st.markdown(
         "<div class='place-card'>"
@@ -349,10 +407,11 @@ def _show_place(place) -> None:
         + "</div>",
         unsafe_allow_html=True,
     )
-    preview = place.get("preview")
-    if preview:
-        st.audio(preview)
-    show_songs(place)
+    if include_songs:
+        preview = place.get("preview")
+        if preview:
+            st.audio(preview)
+        show_songs(place)
 
 
 if __name__ == "__main__":
