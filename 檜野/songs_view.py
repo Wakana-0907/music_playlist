@@ -42,7 +42,9 @@ MATRIX_WEATHERS = ["晴れ", "曇り", "雨", "雪"]
 
 @st.cache_data(ttl=600, show_spinner=False)
 def _recommend(
-    name: str, lat: float, lon: float, kind: str, subclass: str, layer: str, at: str, weather: str, count: int
+    name: str, lat: float, lon: float, kind: str, subclass: str, layer: str, at: str, weather: str, count: int,
+    feedback: tuple = (),
+    genres: tuple = (),
 ) -> dict:
     """同じ場所を何度も押したときに計算し直さないよう、10分間だけ結果を覚えておく。"""
     place = {"name": name, "lat": lat, "lon": lon, "kind": kind, "subclass": subclass, "layer": layer}
@@ -50,7 +52,7 @@ def _recommend(
     if weather != "自動":
         fixed = None if weather == "不明" else weather
         get_weather = lambda _lat, _lon: fixed  # noqa: E731
-    return recommend_for_place(place, now=_parse_at(at), get_weather=get_weather, count=count)
+    return recommend_for_place(place, feedback_scores=dict(feedback), now=_parse_at(at), get_weather=get_weather, count=count, genres=list(genres))
 
 
 def _apply_date_preset() -> None:
@@ -126,6 +128,8 @@ def show_songs(place: dict) -> None:
             at,
             weather_choice,
             10 if detail else 5,
+            tuple(sorted(_feedback().items())),
+            _genres(),
         )
     except (PlaceError, KeyError, TypeError, ValueError):
         st.caption("この場所では曲を選べませんでした。")
@@ -147,6 +151,8 @@ def show_songs(place: dict) -> None:
         f"<div class='moods'>{moods}</div>",
         unsafe_allow_html=True,
     )
+    if _genres():
+        st.caption("好きなジャンル（" + "・".join(_genres()) + "）を優先して選んでいます")
 
     if not result["songs"]:
         st.caption("合う曲が見つかりませんでした。")
@@ -156,7 +162,7 @@ def show_songs(place: dict) -> None:
     # 曲の一覧を songs という名前の入れ物に入れ、_styles() で高さを指定し直す
     with st.container(key="songs"):
         for rank, song in enumerate(result["songs"], start=1):
-            _show_song(song, rank if detail else None)
+            _show_song(song, rank if detail else None, rate=True)
 
 def show_song_catalog() -> None:
     """登録されている曲を検索し、各音楽サービスへのリンクを表示する。"""
@@ -226,6 +232,8 @@ def show_weather_time_recommendations(place: dict) -> None:
                 at,
                 weather,
                 3,
+                (),
+                _genres(),
             )
         except (PlaceError, KeyError, TypeError, ValueError):
             st.caption("この場所ではおすすめを表示できませんでした。")
@@ -251,7 +259,32 @@ def _points_text(song: dict) -> str:
     return (" ／ ".join(parts) or "加点なし") + f" ＝ {score}点"
 
 
-def _show_song(song: dict, rank: int | None = None, *, include_player: bool = True) -> None:
+def _genres() -> tuple:
+    """ログインで選んだ好きなジャンル。曲を選ぶときに加点する。"""
+    return tuple(st.session_state.get("profile_genres") or ())
+
+
+def _feedback() -> dict[str, int]:
+    """曲ごとの評価（1＝好き、-1＝合わない）。ログインができるまでは、この画面を開いている間だけ覚える。"""
+    return st.session_state.setdefault("song_feedback", {})
+
+
+def _rate_buttons(song_id: str) -> None:
+    current = _feedback().get(song_id, 0)
+    with st.container(key=f"rate_{song_id}"):
+        like, dislike = st.columns(2, gap="small")
+        for column, value, label in ((like, 1, "👍 好き"), (dislike, -1, "👎 合わない")):
+            with column:
+                shown = f"✓ {label}" if current == value else label
+                if st.button(shown, key=f"rate_{value}_{song_id}", width="stretch"):
+                    if current == value:
+                        _feedback().pop(song_id, None)
+                    else:
+                        _feedback()[song_id] = value
+                    st.rerun()
+
+
+def _show_song(song: dict, rank: int | None = None, *, include_player: bool = True, rate: bool = False) -> None:
     links = ""
     for link in song["links"]:
         label = link["label"] if link["direct"] else link["label"] + " で探す"
@@ -270,6 +303,8 @@ def _show_song(song: dict, rank: int | None = None, *, include_player: bool = Tr
         "</div>",
         unsafe_allow_html=True,
     )
+    if rate:
+        _rate_buttons(str(song["id"]))
     if not rank and include_player:
         _show_player(song["players"])
 
@@ -336,6 +371,10 @@ def _styles() -> None:
             border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-decoration: none;
         }
         .stMarkdown .app-link.search { background: #ffffff; color: #1b7fbf !important; }
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-rate_"]) { flex-wrap: nowrap !important; gap: 0.4rem !important; }
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-rate_"]) [data-testid="stColumn"] { min-width: 0 !important; }
+        .st-key-songs [class*="st-key-rate_"] { margin-top: 0.4rem; }
+        .st-key-songs [class*="st-key-rate_"] button { min-height: 2.4rem; font-size: 0.85rem; white-space: nowrap; }
         .st-key-songs [class*="st-key-player_youtube"] iframe { height: 200px !important; min-height: 0; border-radius: 12px; }
         .st-key-songs [class*="st-key-player_spotify"] iframe { height: 80px !important; min-height: 0; border-radius: 12px; }
         </style>

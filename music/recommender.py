@@ -11,6 +11,7 @@
 #          場面       … 押した場所の種類が、曲の scenes（例：海・川沿い）に入っている
 #          天気       … 今の天気が、曲の weathers（例：雨）に入っている（天気が分かるときだけ）
 #          ムード     … 採用したムードタグと、曲の moods が一致した数
+#          ジャンル   … ログインで選んだ好きなジャンルが、曲の genres に入っている（genres を渡したときだけ）
 #          評価       … いいね +1／合わない -1
 #     3. 点数の高い順に最大5曲を返す。ただし同じアーティストは2曲まで（いろいろな曲が出るように）。
 #        同点の曲は、日付と場所で決まる順番に並べる（同じ日・同じ場所なら毎回同じ、日や場所が変わると入れ替わる）
@@ -47,7 +48,7 @@ DEFAULT_WEIGHTS = {
     "date": 5, "season": 3, "season_name": 2, "off_season": -4,
     "weather": 3,
     "time": 2, "off_time": -1,
-    "scene": 2, "mood": 1, "feedback": 1,
+    "scene": 2, "mood": 1, "genre": 3, "feedback": 1,
 }
 
 # この範囲（km）以下のゆかりの地は「具体的な地名」として place_specific を足す
@@ -60,7 +61,7 @@ DEFAULT_SEASON_BY_MONTH = {
 }
 
 # songs.csv の「|」区切りの列
-LIST_COLUMNS = ["moods", "seasons", "times", "scenes", "places", "weathers"]
+LIST_COLUMNS = ["moods", "seasons", "times", "scenes", "places", "weathers", "genres"]
 
 
 def load_rules(path=RULES_PATH):
@@ -253,6 +254,8 @@ def make_reason(matched_tags, feedback_score, features=None):
             parts.append(features["time"] + "に合う")
         if features["scene"]:
             parts.append(features["scene"] + "に合う")
+        if features.get("genres"):
+            parts.append("好きな" + "・".join(features["genres"]) + "の曲")
 
     if len(matched_tags) > 0:
         mood_text = ""
@@ -272,7 +275,7 @@ def make_reason(matched_tags, feedback_score, features=None):
     return reason
 
 
-def score_song(song, top_tags, feedback_scores, context=None, rules=None, landmarks=None):
+def score_song(song, top_tags, feedback_scores, context=None, rules=None, landmarks=None, genres=None):
     """
     何をする関数か：1曲の点数を計算する。
     引数：
@@ -280,6 +283,7 @@ def score_song(song, top_tags, feedback_scores, context=None, rules=None, landma
         top_tags        … 採用したムードタグのリスト（例：["開放的", "ノスタルジック"]）
         feedback_scores … {曲のID: 評価点} の辞書
         context, rules, landmarks … ゆかりの地・季節・時間帯・場面の加点に使う（省略するとムードと評価だけ）
+        genres          … 好きなジャンルのリスト（例：["J-POP", "ロック"]）。曲の genres に1つでも入っていれば加点
     戻り値：(点数, 一致したタグのリスト, 評価点, match_features() の戻り値) の4つ。
             match_features() の戻り値には "points"（[(項目名, 点数), ...] の内訳）も入る
     """
@@ -295,6 +299,9 @@ def score_song(song, top_tags, feedback_scores, context=None, rules=None, landma
     features = match_features(song, context or {}, rules, landmarks)
 
     feedback_score = feedback_scores.get(song["id"], 0)
+
+    liked = [genre for genre in song.get("genres", []) if genre in (genres or [])]
+    features["genres"] = liked
 
     # 点数の内訳。画面で「なぜこの点数か」を確かめられるように、項目ごとに残す
     points = []
@@ -315,6 +322,8 @@ def score_song(song, top_tags, feedback_scores, context=None, rules=None, landma
         points.append(("時間帯外れ", weights["off_time"]))
     if features["scene"]:
         points.append((features["scene"], weights["scene"]))
+    if liked:
+        points.append(("好きなジャンル（" + "・".join(liked) + "）", weights["genre"]))
     if matched_tags:
         points.append(("ムード×" + str(len(matched_tags)), len(matched_tags) * weights["mood"]))
     if feedback_score:
@@ -363,7 +372,7 @@ def pick_varied(candidates, count=MAX_SONGS, max_per_artist=MAX_PER_ARTIST):
     return (picked + skipped)[:count]
 
 
-def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=None, count=MAX_SONGS):
+def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=None, count=MAX_SONGS, genres=None):
     """
     何をする関数か：状況から、おすすめの曲を最大 MAX_SONGS 曲選ぶ。
     引数：
@@ -372,6 +381,7 @@ def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=N
         feedback_scores … {曲のID: 評価点} の辞書（省略すると評価なし）
         rules, songs, landmarks … テスト用。省略すると data フォルダのファイルを読み込む
         count           … 返す曲の数（検証用に増やせる）
+        genres          … 好きなジャンルのリスト（省略するとジャンルは見ない）
     戻り値：{"moods": [...], "songs": [...]} の辞書。各曲の "points" は点数の内訳 [(項目名, 点数), ...]
     """
     if feedback_scores is None:
@@ -393,7 +403,7 @@ def recommend(context, feedback_scores=None, rules=None, songs=None, landmarks=N
     candidates = []
     for song in songs:
         score, matched_tags, feedback_score, features = score_song(
-            song, top_tags, feedback_scores, context, rules, landmarks
+            song, top_tags, feedback_scores, context, rules, landmarks, genres
         )
         candidates.append({
             "id": song["id"],
