@@ -31,11 +31,6 @@ from music.for_place import JAPAN, PlaceError, recommend_for_place  # noqa: E402
 
 
 # 検証用の選択肢
-WEATHER_CHOICES = ["自動", "晴れ", "曇り", "雨", "雪", "不明"]
-DATE_PRESETS = {
-    "春 4/5": (4, 5), "梅雨 6/20": (6, 20), "夏 8/15": (8, 15),
-    "秋 10/10": (10, 10), "クリスマス 12/24": (12, 24), "冬 1/15": (1, 15),
-}
 TIME_PRESETS = {"朝 7:00": time(7, 0), "昼 13:00": time(13, 0), "夕方 17:00": time(17, 0), "夜 21:00": time(21, 0)}
 MATRIX_WEATHERS = ["晴れ", "曇り", "雨", "雪"]
 
@@ -55,53 +50,44 @@ def _recommend(
     return recommend_for_place(place, feedback_scores=dict(feedback), now=_parse_at(at), get_weather=get_weather, count=count, genres=list(genres))
 
 
-def _apply_date_preset() -> None:
-    picked = st.session_state.get("check_date_preset")
-    if picked in DATE_PRESETS:
-        month, day = DATE_PRESETS[picked]
-        st.session_state.check_date = date(datetime.now(JAPAN).year, month, day)
-        st.session_state.check_use = True
+# 地図の下の選択欄で選べるもの。選ばなければ「いま」（今の日本時間・今の天気）
+SEASON_PICKS = {"春": (4, 5), "夏": (8, 15), "秋": (10, 10), "冬": (1, 15), "クリスマス": (12, 24)}
+SLOT_PICKS = {"朝": time(7, 0), "昼": time(13, 0), "夕方": time(17, 0), "夜": time(21, 0)}
+WEATHER_PICKS = ["自動", "晴れ", "曇り", "雨", "雪"]
 
 
-def _apply_time_preset() -> None:
-    picked = st.session_state.get("check_time_preset")
-    if picked in TIME_PRESETS:
-        st.session_state.check_time = TIME_PRESETS[picked]
-        st.session_state.check_use = True
+def show_conditions() -> None:
+    """地図の下に出す、曲の条件（天気・季節・時間帯）の選択欄。選んだ条件で、ピンの曲が変わる。"""
+    _styles()
+    st.session_state.setdefault("check_weather", "自動")
+    st.session_state.setdefault("check_detail", False)
+    with st.container(key="conditions"):
+        st.markdown("<p class='conditions-title'>曲の条件</p>", unsafe_allow_html=True)
+        st.segmented_control("天気", WEATHER_PICKS, key="check_weather")
+        st.pills("季節", list(SEASON_PICKS), key="check_season")
+        st.pills("時間帯", list(SLOT_PICKS), key="check_slot")
+        st.caption("選ばなければ、いまの日時と天気で選びます。場所は地図で押してください。")
+        st.toggle("点数の内訳と上位10曲を表示", key="check_detail")
 
 
 def _check_settings() -> tuple[str, str, bool]:
     """
-    検証用の設定欄を出し、(日時の文字列, 天気, 内訳を出すか) を返す。
-    日時の文字列は "2026-08-15T17:00" の形。指定しないときは空文字（＝今の日本時間）。
+    選んだ条件から、(日時の文字列, 天気, 内訳を出すか) を返す。
+    日時の文字列は "2026-08-15T17:00" の形。季節も時間帯も選んでいないときは空文字（＝今の日本時間）。
     """
     from_url = _parse_at(str(st.query_params.get("at") or ""))
-    start = from_url or datetime.now(JAPAN)
-    st.session_state.setdefault("check_use", from_url is not None)
-    st.session_state.setdefault("check_date", start.date())
-    st.session_state.setdefault("check_time", start.time().replace(second=0, microsecond=0))
-    st.session_state.setdefault("check_weather", "自動")
-    st.session_state.setdefault("check_detail", False)
-
-    with st.container(key="check"), st.expander("検証：日時・天気を変えて試す", expanded=bool(st.session_state.check_use)):
-        st.toggle("日時を指定する（オフなら今の日時）", key="check_use")
-        st.pills("季節", list(DATE_PRESETS), key="check_date_preset", on_change=_apply_date_preset)
-        st.pills("時刻", list(TIME_PRESETS), key="check_time_preset", on_change=_apply_time_preset)
-        left, right = st.columns(2)
-        with left:
-            st.date_input("日付", key="check_date", disabled=not st.session_state.check_use)
-        with right:
-            st.time_input("時刻", key="check_time", step=900, disabled=not st.session_state.check_use)
-        st.segmented_control(
-            "天気（自動＝今の日時なら実際の天気、指定した日時なら不明）", WEATHER_CHOICES, key="check_weather"
-        )
-        st.toggle("点数の内訳と上位10曲を表示", key="check_detail")
-
+    season = st.session_state.get("check_season")
+    slot = st.session_state.get("check_slot")
     at = ""
-    if st.session_state.check_use:
-        at = datetime.combine(st.session_state.check_date, st.session_state.check_time).strftime("%Y-%m-%dT%H:%M")
-    weather = st.session_state.check_weather or "自動"
-    return at, weather, bool(st.session_state.check_detail)
+    if season or slot:
+        base = from_url or datetime.now(JAPAN)
+        day = date(base.year, *SEASON_PICKS[season]) if season else base.date()
+        clock = SLOT_PICKS[slot] if slot else base.time().replace(second=0, microsecond=0)
+        at = datetime.combine(day, clock).strftime("%Y-%m-%dT%H:%M")
+    elif from_url:
+        at = from_url.strftime("%Y-%m-%dT%H:%M")
+    weather = st.session_state.get("check_weather") or "自動"
+    return at, weather, bool(st.session_state.get("check_detail"))
 
 
 def _parse_at(text: str) -> datetime | None:
@@ -140,7 +126,7 @@ def show_songs(place: dict) -> None:
     weather = context.get("weather") or "天気不明"
     sun = f"（日の入り {context['sunset']}）" if context.get("sunset") else ""
     when = (
-        f"<p class='songs-when'>指定した日時：{html.escape(at.replace('T', ' '))}</p>" if at
+        "<p class='songs-when'>選んだ条件で選んでいます</p>" if at
         else "<p class='songs-when now'>今の日時で選んでいます</p>"
     )
     st.markdown(
@@ -331,8 +317,16 @@ def _styles() -> None:
         """
         <style>
         .stMarkdown .songs-title { margin-top: 1.4rem; }
-        .st-key-check [data-testid="stWidgetLabel"] p { color: #16324a !important; font-weight: 700; opacity: 1; }
-        .st-key-check [data-testid="stWidgetLabel"] { opacity: 1 !important; }
+        .st-key-conditions {
+            margin: 0.6rem 0 0.2rem; padding: 0.8rem 1rem 0.5rem; background: #ffffff;
+            border-radius: 18px; box-shadow: 0 8px 24px rgba(22, 50, 74, 0.08);
+        }
+        .st-key-conditions button[aria-checked="true"] {
+            color: #1b7fbf !important; border-color: #1b7fbf !important; background: #e3f1fb !important;
+        }
+        .stMarkdown .conditions-title { margin: 0 0 0.3rem; color: #16324a; font-size: 1.05rem; font-weight: 700; }
+        .st-key-conditions [data-testid="stWidgetLabel"] p { color: #16324a !important; font-weight: 700; opacity: 1; }
+        .st-key-conditions [data-testid="stWidgetLabel"] { opacity: 1 !important; }
         .stMarkdown .songs-when { margin: -0.4rem 0 0.2rem; color: #c0392b; font-size: 0.8rem; font-weight: 700; }
         .stMarkdown .songs-when.now { color: #5c6b7a; }
         .stMarkdown .songs-context { margin: 0 0 0.4rem; color: #5c6b7a; font-size: 0.85rem; font-weight: 700; }

@@ -10,7 +10,7 @@ import streamlit as st
 from auth_view import show_login, show_profile_form
 from map import label_map
 from music import accounts
-from songs_view import show_song_catalog, show_songs, show_weather_time_recommendations
+from songs_view import show_conditions, show_song_catalog, show_songs, show_weather_time_recommendations
 
 DEFAULT_CENTER = (35.665, 139.795)
 DEFAULT_ZOOM = 15.0
@@ -372,6 +372,7 @@ def _map_page() -> None:
         )
         if here is None and st.session_state.get("loc_denied"):
             st.caption("位置情報をオンにすると、現在地が表示されます。右下のボタンをもう一度押してください。")
+        show_conditions()
         if focus and focus.get("name"):
             _show_place(focus)
     elif selected == "history":
