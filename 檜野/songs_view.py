@@ -270,6 +270,24 @@ def _rate_buttons(song_id: str) -> None:
                     st.rerun()
 
 
+def catalog_options() -> dict[str, dict]:
+    """曲一覧から選ぶときの選択肢。「曲名 — アーティスト」→ 曲。"""
+    return {f"{song['title']} — {song['artist']}": song for song in recommender.load_songs()}
+
+
+def show_pin_song(song_id: str, title: str, artist: str) -> None:
+    """自分のピンに付けた曲を、曲のカード（リンク・プレイヤー付き）で出す。一覧にない曲は、検索リンクだけ出す。"""
+    _styles()
+    links = load_song_links()
+    base = next((song for song in recommender.load_songs() if song_id and song["id"] == song_id), None)
+    song = dict(base) if base else {"id": "", "title": title, "artist": artist, "youtube_id": ""}
+    song["reason"] = "あなたが選んだ曲です" if base else "あなたが入力した曲です"
+    song["links"] = build_links(song, links)
+    song["players"] = build_players(song, links)
+    with st.container(key="songs_pin"):
+        _show_song(song)
+
+
 def _show_song(song: dict, rank: int | None = None, *, include_player: bool = True, rate: bool = False) -> None:
     links = ""
     for link in song["links"]:
@@ -317,7 +335,7 @@ def _styles() -> None:
         """
         <style>
         .stMarkdown .songs-title { margin-top: 1.4rem; }
-        .st-key-conditions {
+        .st-key-conditions, .st-key-newpin {
             margin: 0.6rem 0 0.2rem; padding: 0.8rem 1rem 0.5rem; background: #ffffff;
             border-radius: 18px; box-shadow: 0 8px 24px rgba(22, 50, 74, 0.08);
         }
@@ -325,8 +343,8 @@ def _styles() -> None:
             color: #1b7fbf !important; border-color: #1b7fbf !important; background: #e3f1fb !important;
         }
         .stMarkdown .conditions-title { margin: 0 0 0.3rem; color: #16324a; font-size: 1.05rem; font-weight: 700; }
-        .st-key-conditions [data-testid="stWidgetLabel"] p { color: #16324a !important; font-weight: 700; opacity: 1; }
-        .st-key-conditions [data-testid="stWidgetLabel"] { opacity: 1 !important; }
+        .st-key-conditions [data-testid="stWidgetLabel"] p, .st-key-newpin [data-testid="stWidgetLabel"] p { color: #16324a !important; font-weight: 700; opacity: 1; }
+        .st-key-conditions [data-testid="stWidgetLabel"], .st-key-newpin [data-testid="stWidgetLabel"] { opacity: 1 !important; }
         .stMarkdown .songs-when { margin: -0.4rem 0 0.2rem; color: #c0392b; font-size: 0.8rem; font-weight: 700; }
         .stMarkdown .songs-when.now { color: #5c6b7a; }
         .stMarkdown .songs-context { margin: 0 0 0.4rem; color: #5c6b7a; font-size: 0.85rem; font-weight: 700; }
@@ -369,8 +387,8 @@ def _styles() -> None:
         [data-testid="stHorizontalBlock"]:has([class*="st-key-rate_"]) [data-testid="stColumn"] { min-width: 0 !important; }
         .st-key-songs [class*="st-key-rate_"] { margin-top: 0.4rem; }
         .st-key-songs [class*="st-key-rate_"] button { min-height: 2.4rem; font-size: 0.85rem; white-space: nowrap; }
-        .st-key-songs [class*="st-key-player_youtube"] iframe { height: 200px !important; min-height: 0; border-radius: 12px; }
-        .st-key-songs [class*="st-key-player_spotify"] iframe { height: 80px !important; min-height: 0; border-radius: 12px; }
+        .st-key-songs [class*="st-key-player_youtube"] iframe, .st-key-songs_pin [class*="st-key-player_youtube"] iframe { height: 200px !important; min-height: 0; border-radius: 12px; }
+        .st-key-songs [class*="st-key-player_spotify"] iframe, .st-key-songs_pin [class*="st-key-player_spotify"] iframe { height: 80px !important; min-height: 0; border-radius: 12px; }
         </style>
         """,
         unsafe_allow_html=True,

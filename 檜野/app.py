@@ -9,8 +9,9 @@ import streamlit as st
 
 from auth_view import show_login, show_profile_form
 from map import label_map
+from pins_view import show_new_pin_form
 from music import accounts
-from songs_view import show_conditions, show_song_catalog, show_songs, show_weather_time_recommendations
+from songs_view import show_conditions, show_pin_song, show_song_catalog, show_songs, show_weather_time_recommendations
 
 DEFAULT_CENTER = (35.665, 139.795)
 DEFAULT_ZOOM = 15.0
@@ -117,6 +118,20 @@ def _place_from_label(payload: dict[str, Any] | None) -> dict[str, Any] | None:
             count = 0
         place["detail"] = f"ゆかりの地 · {count}曲" if count else "ゆかりの地"
     return place
+
+
+def _place_from_my_pin(user: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """自分のピン（地図で押したもの・保存した直後のもの）を、場所のカードに出せる形にする。"""
+    try:
+        pin = accounts.get_pin(user, int(payload.get("subclass")))
+    except (TypeError, ValueError):
+        return None
+    if pin is None:
+        return None
+    return {
+        "name": pin["name"], "lat": pin["lat"], "lon": pin["lon"], "detail": "自分のピン",
+        "map_kind": "", "map_subclass": "", "map_layer": "", "mine_id": pin["id"],
+    }
 
 
 def _same_place(left: dict[str, Any], right: dict[str, Any]) -> bool:
@@ -334,10 +349,17 @@ def _map_page() -> None:
     selected = _selected_tab()
 
     if selected == "search":
+        user = st.session_state.get("user") or ""
+        if st.session_state.pop("drop_off", False):
+            st.session_state.drop_mode = False
+        my_pins = accounts.list_pins(user)
+        new_pin = st.session_state.get("new_pin")
         center = st.session_state.get("map_center") or DEFAULT_CENTER
         zoom = int(st.session_state.get("map_zoom") or DEFAULT_ZOOM)
         pin = None
-        if focus and focus.get("lat") is not None and focus.get("lon") is not None:
+        if new_pin:
+            pin = {"name": "ここ", "lat": float(new_pin["lat"]), "lon": float(new_pin["lon"])}
+        elif focus and focus.get("lat") is not None and focus.get("lon") is not None:
             pin = {"name": focus.get("name") or "", "lat": float(focus["lat"]), "lon": float(focus["lon"])}
         stars = [
             {"name": place.get("name") or "", "lat": float(place["lat"]), "lon": float(place["lon"])}
@@ -352,19 +374,28 @@ def _map_page() -> None:
             pin=pin,
             favorites=stars,
             landmarks=_landmark_pins(),
+            mine=[{"id": item["id"], "name": item["name"], "lat": item["lat"], "lon": item["lon"]} for item in my_pins],
+            drop_mode=bool(st.session_state.get("drop_mode")),
             here={"lat": here[0], "lon": here[1]} if here else None,
         )
-        if isinstance(picked, dict) and picked.get("id") != st.session_state.get("label_click_id"):
-            place = _place_from_label(picked)
+        if isinstance(picked, dict) and picked.get("id") != st.session_state.get("label_click_id") and picked.get("kind") == "drop":
+            # 「ピンを立てる」がオンのとき、押した場所に新しいピンを立てる
+            st.session_state.label_click_id = picked.get("id")
+            st.session_state.new_pin = {"lat": float(picked["lat"]), "lon": float(picked["lon"])}
+            st.rerun()
+        elif isinstance(picked, dict) and picked.get("id") != st.session_state.get("label_click_id"):
+            place = _place_from_my_pin(user, picked) if picked.get("kind") == "mine" else _place_from_label(picked)
             if place is not None:
                 st.session_state.label_click_id = picked.get("id")
                 history = _remember_place(places, place)
                 st.session_state.map_history = history
                 st.session_state.map_search = history[0]
                 st.rerun()
+        st.toggle("ピンを立てる（オンにして、地図を押した場所に立てます）", key="drop_mode")
         st.markdown(
             "<div class='map-legend'>"
             "<span><i class='map-dot' style='background:#16324a'></i>曲のゆかりの地（数字は曲の数）</span>"
+            "<span><i class='map-dot' style='background:#2a9d8f'></i>自分のピン</span>"
             "<span><i class='map-dot' style='background:#d64545'></i>選んだ場所</span>"
             "<span><i class='map-dot' style='background:#1b7fbf'></i>お気に入り</span>"
             "</div>",
@@ -372,6 +403,13 @@ def _map_page() -> None:
         )
         if here is None and st.session_state.get("loc_denied"):
             st.caption("位置情報をオンにすると、現在地が表示されます。右下のボタンをもう一度押してください。")
+        saved = show_new_pin_form(user)
+        if saved:
+            place = _place_from_my_pin(user, {"subclass": str(saved["id"])})
+            history = _remember_place(places, place)
+            st.session_state.map_history = history
+            st.session_state.map_search = history[0]
+            st.rerun()
         show_conditions()
         if focus and focus.get("name"):
             _show_place(focus)
@@ -473,10 +511,26 @@ def _show_place(place, *, include_songs: bool = True) -> None:
         unsafe_allow_html=True,
     )
     if include_songs:
+        _show_my_pin_song(place)
         preview = place.get("preview")
         if preview:
             st.audio(preview)
         show_songs(place)
+
+
+def _show_my_pin_song(place: dict[str, Any]) -> None:
+    pin_id = place.get("mine_id")
+    user = st.session_state.get("user") or ""
+    pin = accounts.get_pin(user, pin_id) if pin_id else None
+    if pin is None:
+        return
+    st.markdown("<p class='section-title songs-title'>このピンの曲</p>", unsafe_allow_html=True)
+    show_pin_song(pin["song_id"], pin["title"], pin["artist"])
+    if st.button("このピンを消す", key=f"pin_delete_{pin['id']}"):
+        accounts.delete_pin(user, pin["id"])
+        st.session_state.map_search = None
+        st.session_state.map_history = [item for item in _places() if item.get("mine_id") != pin["id"]]
+        st.rerun()
 
 
 if __name__ == "__main__":

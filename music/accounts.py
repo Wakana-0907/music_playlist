@@ -40,6 +40,21 @@ def _connect(path=None):
         )
         """
     )
+    # 自分で立てたピン。曲は、曲一覧から選んだもの（song_id あり）か、自分で入力したもの（song_id は空）
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pins (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL,
+            name TEXT NOT NULL,
+            lat REAL NOT NULL,
+            lon REAL NOT NULL,
+            song_id TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '',
+            artist TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
     return conn
 
 
@@ -96,3 +111,40 @@ def save_profile(username, email, gender, age_group, genres, path=None):
             (email, gender, age_group, json.dumps(list(genres), ensure_ascii=False), username),
         )
         conn.commit()
+
+
+def add_pin(username, name, lat, lon, song_id="", title="", artist="", path=None):
+    """自分のピンを1つ保存して、そのピンの番号（id）を返す。"""
+    with closing(_connect(path)) as conn:
+        cursor = conn.execute(
+            "INSERT INTO pins (username, name, lat, lon, song_id, title, artist) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (username, (name or "").strip() or "マイピン", float(lat), float(lon), song_id or "", title or "", artist or ""),
+        )
+        conn.commit()
+        return cursor.lastrowid
+
+
+def list_pins(username, path=None):
+    """その人のピンの一覧（新しいものが先）。"""
+    with closing(_connect(path)) as conn:
+        rows = conn.execute(
+            "SELECT id, name, lat, lon, song_id, title, artist FROM pins WHERE username = ? ORDER BY id DESC", (username,)
+        ).fetchall()
+    keys = ["id", "name", "lat", "lon", "song_id", "title", "artist"]
+    return [dict(zip(keys, row)) for row in rows]
+
+
+def get_pin(username, pin_id, path=None):
+    """ピンを1つ返す。無い・他の人のピンなら None。"""
+    for pin in list_pins(username, path):
+        if pin["id"] == pin_id:
+            return pin
+    return None
+
+
+def delete_pin(username, pin_id, path=None):
+    """自分のピンを消す。消せたら True。"""
+    with closing(_connect(path)) as conn:
+        cursor = conn.execute("DELETE FROM pins WHERE id = ? AND username = ?", (pin_id, username))
+        conn.commit()
+        return cursor.rowcount > 0

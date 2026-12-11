@@ -46,3 +46,20 @@ def test_profile_is_none_until_saved_then_returns_genres(tmp_path):
     assert accounts.get_profile("wakana", db) == {
         "email": "a@example.com", "gender": "女性", "age_group": "20代", "genres": ["J-POP", "ロック"],
     }
+
+
+def test_pins_are_saved_per_user_and_can_be_deleted(tmp_path):
+    db = tmp_path / "test.db"
+    accounts.create_user("wakana", "a", db)
+    accounts.create_user("kai", "b", db)
+    first = accounts.add_pin("wakana", "江ノ島の海", 35.30, 139.48, song_id="s003", title="江ノ島エスカー", artist="ASIAN KUNG-FU GENERATION", path=db)
+    accounts.add_pin("wakana", "  ", 35.0, 139.0, title="自分で入れた曲", artist="自分", path=db)
+    accounts.add_pin("kai", "別の人のピン", 34.0, 135.0, path=db)
+
+    mine = accounts.list_pins("wakana", db)
+    assert [pin["name"] for pin in mine] == ["マイピン", "江ノ島の海"]          # 名前が空なら「マイピン」。新しいものが先
+    assert accounts.get_pin("wakana", first, db)["song_id"] == "s003"
+    assert accounts.get_pin("kai", first, db) is None                             # 他の人のピンは見えない
+    assert accounts.delete_pin("kai", first, db) is False                         # 他の人のピンは消せない
+    assert accounts.delete_pin("wakana", first, db) is True
+    assert [pin["name"] for pin in accounts.list_pins("wakana", db)] == ["マイピン"]
